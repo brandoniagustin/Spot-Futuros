@@ -60,7 +60,12 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     for (const k in files) {
       if (!raw[k]) continue;
       let rows;
-      if (diario[k]) rows = cierreMensual(diario[k].filter((r) => !corte || r.fecha <= corte));
+      if (diario[k]) {
+        const hasta = corte || diario[k][diario[k].length - 1].fecha;
+        const d = new Date(hasta.slice(0, 7) + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 12);
+        const desde = d.toISOString().slice(0, 7); // mismo mes del año anterior: incluye siempre el cierre de diciembre previo
+        rows = cierreMensual(diario[k].filter((r) => r.fecha <= hasta && r.fecha.slice(0, 7) >= desde));
+      }
       else rows = raw[k].filter((r) => !corte || r.fecha <= corte);
       src[k] = { status: 'ok', data: rows };
     }
@@ -238,7 +243,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </section>
 
   <section class="rx-card" id="rx-a3500-ccl">
-    <h2 class="rx-h">A3500, CCL y MEP,  Evolución 2026</h2>
+    <h2 class="rx-h">A3500, CCL y MEP, últimos 12 meses</h2>
     <div class="rx-spark" data-draw="mes-chart" data-source="a3500 cclmes mepmes brecha canje"></div>
   </section>
 
@@ -363,7 +368,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     fn: (a3500) => {
       const s = a3500.map((r) => ({ fecha: r.fecha, v: Number(r.a3500) })).filter((r) => isFinite(r.v)).sort((a, b) => a.fecha.localeCompare(b.fecha));
       if (!s.length) return [];
-      const a = s[0], b = s[s.length - 1];
+      const b = s[s.length - 1], prev = s.filter((r) => r.fecha < b.fecha.slice(0, 4) + '-01-01'), a = prev.length ? prev[prev.length - 1] : s[0];
       return [{ fechaInicio: a.fecha, inicio: a.v, fechaFin: b.fecha, fin: b.v, variacion: b.v / a.v - 1 }];
     }
   });
@@ -382,7 +387,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     inputs: ['cclmes'],
     fn: (cclmes) => {
       if (!cclmes.length) return [];
-      const a = cclmes[0], b = cclmes[cclmes.length - 1];
+      const b = cclmes[cclmes.length - 1], prev = cclmes.filter((r) => r.fecha < b.fecha.slice(0, 4) + '-01-01'), a = prev.length ? prev[prev.length - 1] : cclmes[0];
       return [{ fechaInicio: a.fecha, inicio: a.ccl, fechaFin: b.fecha, fin: b.ccl, variacion: b.ccl / a.ccl - 1 }];
     }
   });
@@ -401,7 +406,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     inputs: ['mepmes'],
     fn: (mepmes) => {
       if (!mepmes.length) return [];
-      const a = mepmes[0], b = mepmes[mepmes.length - 1];
+      const b = mepmes[mepmes.length - 1], prev = mepmes.filter((r) => r.fecha < b.fecha.slice(0, 4) + '-01-01'), a = prev.length ? prev[prev.length - 1] : mepmes[0];
       return [{ fechaInicio: a.fecha, inicio: a.mep, fechaFin: b.fecha, fin: b.mep, variacion: b.mep / a.mep - 1 }];
     }
   });
@@ -769,7 +774,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     });
   });
 
-  // Series a comparar: última rueda, anterior, ~1 semana y ~1 mes atrás.
+  // Solo la rueda elegida.
   const series = () => {
     const d = dash.data('curva');
     if (d.status !== 'ok' || !d.data || !d.data.length) return [];
@@ -780,7 +785,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       const c = fechas.filter((f) => Date.parse(f + 'T00:00:00Z') <= t);
       return c[c.length - 1];
     };
-    const picks = [[ult, 'Última rueda'], [fechas[fechas.length - 2], 'Rueda anterior'], [back(7), 'Hace ~1 semana'], [back(30), 'Hace ~1 mes']];
+    const picks = [[ult, dash.corte ? 'Rueda elegida' : 'Última rueda']];
     const seen = new Set(), out = [];
     picks.forEach(([f, label]) => {
       if (!f || seen.has(f)) return;
@@ -802,7 +807,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     if (fwd.status === 'ok' && Array.isArray(fwd.data) && fwd.data.length) {
       const sp = document.createElement('span');
       const sw = document.createElement('i'); sw.style.background = window.rxFwdColor();
-      sp.append(sw, document.createTextNode('Forward entre vencimientos (última rueda)'));
+      sp.append(sw, document.createTextNode('Forward entre vencimientos (misma rueda)'));
       el.append(sp);
     }
     const cv = dash.data('curva');
@@ -833,7 +838,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const ys = all.map((p) => p.tna).concat(fw.map((f) => f.tnaForward));
     const y = d3.scaleLinear().domain([Math.min(0, d3.min(ys)), d3.max(ys) * 1.1]).nice().range([H - m.b, m.t]);
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
-      .attr('role', 'img').attr('aria-label', 'Tasa nominal anual implícita de cada contrato de dólar futuro, ordenados por vencimiento, para la última rueda y las de comparación');
+      .attr('role', 'img').attr('aria-label', 'Tasa nominal anual implícita de cada contrato de dólar futuro, ordenados por vencimiento, para la rueda elegida');
     const ticksY = 6;
     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickFormat(corto).tickSizeOuter(0))
       .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'))
