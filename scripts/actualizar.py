@@ -114,7 +114,10 @@ def a3_ajustes(desde_iso, hasta_iso):
         leidos = 0
         for reg in regs:
             sim = str(_campo(reg, "symbol", "ticker", "instrument", "simbolo") or "").strip()
-            if not re.fullmatch(r"DLR/([A-Z]{3})(\d{2})", sim):
+            m = re.fullmatch(r"DLR(\d{2})(\d{4})", sim)  # A3 los informa como DLR122025 (mes y año)
+            if m and 1 <= int(m.group(1)) <= 12:
+                sim = f"DLR/{MESES[int(m.group(1)) - 1]}{m.group(2)[2:]}"
+            elif not re.fullmatch(r"DLR/([A-Z]{3})(\d{2})", sim):
                 continue
             fecha = str(_campo(reg, "dateTime", "date", "tradeDate", "fecha") or "")[:10]
             precio = _campo(reg, "settlement", "settlementPrice", "ajuste", "precioAjuste", "closingPrice")
