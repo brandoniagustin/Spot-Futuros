@@ -38,6 +38,11 @@
 body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); }
 #dash-root { max-width: 1200px; margin: 0 auto; padding: 24px 16px 40px; }
 .dash-skeleton { color: var(--color-fg-muted); }
+.rx-fecha { display: flex; flex-wrap: wrap; gap: 8px 10px; justify-content: center; align-items: center; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 10px 0 0; }
+.rx-fecha input { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 4px 8px; }
+.rx-fecha button { font: inherit; font-size: var(--cds-font-size-caption); padding: 5px 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); border-radius: 999px; cursor: pointer; }
+.rx-fecha button:disabled { opacity: .45; cursor: default; }
+.rx-fecha .rx-pasado { color: var(--color-warn); font-weight: 600; }
 .rx-pie { margin-top: var(--cds-gap-lg); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-align: center; line-height: 1.6; }
 .rx-pie a { color: inherit; }
 .rx-pie .rx-err { color: var(--color-bad); }
@@ -46,6 +51,21 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 /* Mini motor de datos: carga los JSON de /data y redibuja la página. */
 (function () {
   const files = { historico: 'data/historico.json', a3500: 'data/a3500.json', ccl: 'data/ccl.json' };
+  const diarios = { a3500: 'data/a3500_diario.json', ccl: 'data/ccl_diario.json' };
+  const raw = {}, diario = {};
+  let corte = null; // fecha de corte elegida (YYYY-MM-DD) o null = última rueda
+  const ruedas = () => raw.historico ? [...new Set(raw.historico.map((r) => r.fecha))].sort() : [];
+  const cierreMensual = (rows) => { const m = {}; rows.forEach((r) => { m[r.fecha.slice(0, 7)] = r; }); return Object.keys(m).sort().map((k) => m[k]); };
+  function recortar() {
+    for (const k in files) {
+      if (!raw[k]) continue;
+      let rows;
+      if (diario[k]) rows = cierreMensual(diario[k].filter((r) => !corte || r.fecha <= corte));
+      else rows = raw[k].filter((r) => !corte || r.fecha <= corte);
+      src[k] = { status: 'ok', data: rows };
+    }
+    for (const k in cache) delete cache[k];
+  }
   const src = {}, calcs = {}, cache = {}, draws = {}, onData = [];
   Object.keys(files).forEach((k) => { src[k] = { status: 'loading', data: [] }; });
 
@@ -88,15 +108,38 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     loader: () => {},
     draw: (name, fn) => { if (fn) draws[name] = fn; else runDraw(name); },
     onData: (fn) => { onData.push(fn); },
+    get corte() { return corte; },
+    ruedas,
+    setCorte(f, inicial) {
+      const rs = ruedas();
+      let c = null;
+      if (f && rs.length) {
+        const prev = rs.filter((x) => x <= f);
+        c = prev.length ? prev[prev.length - 1] : rs[0];
+        if (c === rs[rs.length - 1]) c = null;
+      }
+      corte = c;
+      const u = new URL(location.href);
+      if (corte) u.searchParams.set('fecha', corte); else u.searchParams.delete('fecha');
+      history.replaceState(null, '', u);
+      recortar(); runAll();
+      window.dispatchEvent(new Event('rx-corte'));
+    },
     params: () => ({}), setParams: () => {}, resetParams: () => {}, setLink: () => {}, refresh: () => {},
     _boot() {
       runAll();
       const v = Date.now();
       Promise.all(Object.entries(files).map(([k, f]) => fetch(f + '?v=' + v, { cache: 'no-store' })
         .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then((j) => { src[k] = { status: 'ok', data: j }; })
-        .catch((e) => { src[k] = { status: 'error', data: [], message: String(e) }; })))
-        .then(() => { for (const k in cache) delete cache[k]; runAll(); });
+        .then((j) => { raw[k] = j; })
+        .catch((e) => { src[k] = { status: 'error', data: [], message: String(e) }; }))
+        .concat(Object.entries(diarios).map(([k, f]) => fetch(f + '?v=' + v, { cache: 'no-store' })
+          .then((r) => r.ok ? r.json() : null).then((j) => { if (Array.isArray(j) && j.length) diario[k] = j; }).catch(() => {}))))
+        .then(() => {
+          const q = new URLSearchParams(location.search).get('fecha');
+          if (q) dash.setCorte(q, true); else { recortar(); runAll(); }
+          window.dispatchEvent(new Event('rx-ruedas'));
+        });
       let w = window.innerWidth, t;
       window.addEventListener('resize', () => {
         if (window.innerWidth === w) return; w = window.innerWidth;
@@ -166,6 +209,12 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <p class="rx-lead"><span data-draw="lead-pick"></span><span class="rx-lead-a">Al cierre del <b data-draw="fecha" data-source="resumen" data-field="fecha" data-row="0" class="dash-skeleton">—</b>.</span><span class="rx-lead-more" hidden="">Contra la rueda anterior (<b data-draw="fecha-prev" data-source="resumen" data-field="fechaPrev" data-row="0">—</b>), la tasa del primer vencimiento líquido se movió <b data-draw="cambio-corta" data-source="resumen" data-field="cambioCorta" data-row="0">—</b> pb.</span></p>
     <p class="rx-aviso" id="rx-aviso" hidden=""><b>Atención:</b> A3 todavía no publicó los precios de ajuste de hoy. Los precios y tasas que se muestran corresponden a la rueda anterior (<b data-draw="aviso-fecha" data-source="resumen" data-field="fecha" data-row="0">—</b>).</p>
   </header>
+  <div class="rx-fecha" id="rx-fecha">
+    <label for="rx-fecha-in">Ver el informe al cierre del</label>
+    <input type="date" id="rx-fecha-in" disabled>
+    <button type="button" id="rx-fecha-ult" disabled>Última rueda</button>
+    <span id="rx-fecha-msg"></span>
+  </div>
 
   <section class="rx-cards" id="rx-cards">
     <div class="rx-card" id="card-spot">
@@ -699,7 +748,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const dia = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(now);
     const habil = !['Sat', 'Sun'].includes(dia);
-    const atrasado = !!(r && r.fecha && habil && r.fecha < hoy);
+    const atrasado = !dash.corte && !!(r && r.fecha && habil && r.fecha < hoy);
     document.querySelectorAll('.rx-aviso').forEach((n) => { n.hidden = !atrasado; });
     el.textContent = '';
   });
@@ -883,6 +932,27 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
     e.hidden = false;
   }
 }).catch(() => {});
+(() => {
+  const inp = document.getElementById('rx-fecha-in'), btn = document.getElementById('rx-fecha-ult'), msg = document.getElementById('rx-fecha-msg');
+  const f = (s) => s.split('-').reverse().join('/');
+  function sync() {
+    const rs = dash.ruedas(); if (!rs.length) return;
+    inp.disabled = false; inp.min = rs[0]; inp.max = rs[rs.length - 1];
+    inp.value = dash.corte || rs[rs.length - 1];
+    btn.disabled = !dash.corte;
+    msg.textContent = dash.corte ? 'Estás viendo un día anterior.' : '';
+    msg.className = dash.corte ? 'rx-pasado' : '';
+  }
+  inp.addEventListener('change', () => {
+    if (!inp.value) return;
+    const pedido = inp.value;
+    dash.setCorte(pedido);
+    if (dash.corte && dash.corte !== pedido) msg.textContent = 'El ' + f(pedido) + ' no hubo rueda: se muestra la anterior (' + f(dash.corte) + ').';
+  });
+  btn.addEventListener('click', () => dash.setCorte(null));
+  window.addEventListener('rx-ruedas', sync);
+  window.addEventListener('rx-corte', () => { const m = msg.textContent; sync(); });
+})();
 dash._boot();
 </script>
 </body>

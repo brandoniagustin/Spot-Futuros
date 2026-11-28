@@ -41,7 +41,7 @@ def leer(nombre, defecto):
 
 
 def guardar(nombre, datos):
-    (DATA / f"{nombre}.json").write_text(json.dumps(datos, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (DATA / f"{nombre}.json").write_text(json.dumps(datos, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
 def pedir(metodo, url, intentos=4, **kw):
@@ -97,38 +97,42 @@ def _campo(reg, *nombres):
     return None
 
 
-def a3_ajustes(hoy_iso):
+def a3_ajustes(desde_iso, hasta_iso):
+    """Precios de ajuste de los futuros DLR entre dos fechas: {fecha: {contrato: {...}}}."""
     url = "https://apicem.matbarofex.com.ar/api/v2/closing-prices"
-    params = {
-        "product": "DLR", "segment": "Monedas", "type": "FUT", "excludeEmptyVol": "false",
-        "from": hoy_iso, "to": hoy_iso, "page": 1, "pageSize": 500, "sortDir": "ASC", "market": "ROFX",
-    }
-    r = pedir("GET", url, params=params)
-    js = r.json()
-    regs = js.get("data", js) if isinstance(js, dict) else js
-    if isinstance(regs, dict):
-        regs = regs.get("items") or regs.get("content") or []
-    filas = {}
-    for reg in regs or []:
-        sim = str(_campo(reg, "symbol", "ticker", "instrument", "simbolo") or "")
-        m = re.fullmatch(r"DLR/([A-Z]{3})(\d{2})", sim.strip())
-        if not m:
-            continue
-        fecha = str(_campo(reg, "dateTime", "date", "tradeDate", "fecha") or hoy_iso)[:10]
-        if fecha != hoy_iso:
-            continue
-        precio = _campo(reg, "settlement", "settlementPrice", "ajuste", "precioAjuste", "closingPrice")
-        if precio is None:
-            continue
-        filas[sim] = {
-            "contrato": sim,
-            "precio": float(precio),
-            "volumen": int(float(_campo(reg, "volume", "tradeVolume", "volumen") or 0)),
-            "interesAbierto": int(float(_campo(reg, "openInterest", "interesAbierto", "oi") or 0)),
+    por_fecha, pagina, tam = {}, 1, 1000
+    while True:
+        params = {
+            "product": "DLR", "segment": "Monedas", "type": "FUT", "excludeEmptyVol": "false",
+            "from": desde_iso, "to": hasta_iso, "page": pagina, "pageSize": tam, "sortDir": "ASC", "market": "ROFX",
         }
-    if not filas and regs:
-        log(f"A3: llegaron {len(regs)} registros pero ninguno se pudo leer. Ejemplo: {json.dumps(regs[0])[:400]}")
-    return filas
+        js = pedir("GET", url, params=params).json()
+        regs = js.get("data", js) if isinstance(js, dict) else js
+        if isinstance(regs, dict):
+            regs = regs.get("items") or regs.get("content") or []
+        regs = regs or []
+        leidos = 0
+        for reg in regs:
+            sim = str(_campo(reg, "symbol", "ticker", "instrument", "simbolo") or "").strip()
+            if not re.fullmatch(r"DLR/([A-Z]{3})(\d{2})", sim):
+                continue
+            fecha = str(_campo(reg, "dateTime", "date", "tradeDate", "fecha") or "")[:10]
+            precio = _campo(reg, "settlement", "settlementPrice", "ajuste", "precioAjuste", "closingPrice")
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha) or precio is None:
+                continue
+            leidos += 1
+            por_fecha.setdefault(fecha, {})[sim] = {
+                "contrato": sim,
+                "precio": float(precio),
+                "volumen": int(float(_campo(reg, "volume", "tradeVolume", "volumen") or 0)),
+                "interesAbierto": int(float(_campo(reg, "openInterest", "interesAbierto", "oi") or 0)),
+            }
+        if regs and not leidos and pagina == 1:
+            log(f"A3: llegaron {len(regs)} registros pero ninguno se pudo leer. Ejemplo: {json.dumps(regs[0])[:400]}")
+        if len(regs) < tam or pagina >= 20:
+            break
+        pagina += 1
+    return por_fecha
 
 
 MESES = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
@@ -199,47 +203,58 @@ def main():
     try:
         serie_bcra = bcra_a3500(hoy_iso)
         a3500 = [{"fecha": f, "a3500": round(v, 4)} for f, v in cierre_mensual(serie_bcra, hoy_iso)]
+        guardar("a3500_diario", [{"fecha": f, "a3500": round(v, 4)} for f, v in serie_bcra if f >= "2025-12-01"])
         estado["bcra"] = "ok"
         print(f"BCRA: último A3500 {serie_bcra[-1]}")
     except Exception as e:
         estado["bcra"] = "error"
         log(f"BCRA: {e}")
 
-    # A3
-    ya_esta = any(r["fecha"] == hoy_iso for r in historico)
-    if ya_esta:
-        estado["a3"] = "ok"
-        print("A3: la rueda de hoy ya estaba cargada.")
-    else:
-        try:
-            ajustes = a3_ajustes(hoy_iso)
-            spot = dict(serie_bcra).get(hoy_iso)
-            previas = [v for f, v in serie_bcra if f < hoy_iso]
-            if not ajustes:
-                estado["a3"] = "sin_datos"
-                log("A3: todavía no publicó los precios de ajuste de hoy (o hoy no hubo rueda).")
-            elif spot is None:
-                estado["a3"] = "sin_spot"
-                log("A3 publicó, pero el BCRA todavía no informó el A3500 de hoy. Se reintenta en la próxima corrida.")
-            else:
-                conocidos = {r["contrato"]: r["vencimiento"] for r in historico}
-                nuevas = []
-                for c, f in sorted(ajustes.items(), key=lambda kv: vencimiento(kv[0], conocidos)):
-                    venc = vencimiento(c, conocidos)
-                    if venc < hoy_iso:
-                        continue
-                    nuevas.append({"fecha": hoy_iso, "contrato": c, "vencimiento": venc, "precio": f["precio"],
-                                   "spot": round(spot, 4), "spotAnterior": round(previas[-1], 4) if previas else None,
-                                   "interesAbierto": f["interesAbierto"], "volumen": f["volumen"]})
-                # control de cordura: el contrato más corto no puede estar a más de 25% del spot
-                if nuevas and abs(nuevas[0]["precio"] / spot - 1) > 0.25:
-                    raise RuntimeError(f"precio fuera de rango ({nuevas[0]})")
-                historico.extend(nuevas)
-                estado["a3"] = "ok"
-                print(f"A3: {len(nuevas)} contratos cargados para {hoy_iso}.")
-        except Exception as e:
-            estado["a3"] = "error"
-            log(f"A3: {e}")
+    # A3: completa todas las ruedas que falten desde diciembre 2025
+    try:
+        cargadas = {r["fecha"] for r in historico}
+        desde = DESDE if not cargadas or min(cargadas) > "2025-12-05" else \
+            (dt.date.fromisoformat(max(cargadas)) - dt.timedelta(days=10)).isoformat()
+        ajustes = a3_ajustes(desde, hoy_iso)
+        spot_de = dict(serie_bcra)
+        fechas_bcra = [f for f, _ in serie_bcra]
+        conocidos = {r["contrato"]: r["vencimiento"] for r in historico}
+        agregadas, sin_spot = [], []
+        for fecha in sorted(ajustes):
+            if fecha in cargadas or fecha < "2025-12-01":
+                continue
+            spot = spot_de.get(fecha)
+            if spot is None:
+                sin_spot.append(fecha)
+                continue
+            previas = [f for f in fechas_bcra if f < fecha]
+            spot_ant = spot_de[previas[-1]] if previas else None
+            nuevas = []
+            for c, f in ajustes[fecha].items():
+                venc = vencimiento(c, conocidos)
+                if venc < fecha:
+                    continue
+                nuevas.append({"fecha": fecha, "contrato": c, "vencimiento": venc, "precio": f["precio"],
+                               "spot": round(spot, 4), "spotAnterior": round(spot_ant, 4) if spot_ant else None,
+                               "interesAbierto": f["interesAbierto"], "volumen": f["volumen"]})
+            nuevas.sort(key=lambda r: r["vencimiento"])
+            if nuevas and abs(nuevas[0]["precio"] / spot - 1) > 0.25:
+                log(f"A3 {fecha}: precio fuera de rango ({nuevas[0]}), se saltea.")
+                continue
+            historico.extend(nuevas)
+            agregadas.append(fecha)
+        historico.sort(key=lambda r: (r["fecha"], r["vencimiento"]))
+        if hoy_iso in ajustes or hoy_iso in cargadas:
+            estado["a3"] = "ok" if hoy_iso not in sin_spot else "sin_spot"
+        else:
+            estado["a3"] = "sin_datos"
+            log("A3: todavía no publicó los precios de ajuste de hoy (o hoy no hubo rueda).")
+        if sin_spot:
+            log(f"A3: sin A3500 del BCRA para {', '.join(sin_spot)}; se reintenta en la próxima corrida.")
+        print(f"A3: {len(agregadas)} ruedas agregadas ({agregadas[:1]}…{agregadas[-1:]}).")
+    except Exception as e:
+        estado["a3"] = "error"
+        log(f"A3: {e}")
 
     # BYMA
     try:
@@ -249,6 +264,8 @@ def main():
         nuevo = [{"fecha": f, "al30": p, "al30c": c, "al30d": d} for f, (p, c, d) in cierre_mensual(serie, hoy_iso)]
         if nuevo:
             ccl = nuevo
+            guardar("ccl_diario", [{"fecha": f, "al30": p, "al30c": c, "al30d": d}
+                                   for f, (p, c, d) in serie if f >= "2025-12-01"])
         estado["byma"] = "ok"
     except Exception as e:
         log(f"BYMA (histórico): {e}. Pruebo con el panel del día.")
