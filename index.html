@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curva Rofex</title>
+<meta name="description" content="Curva de dólar futuro de A3 (Matba Rofex), A3500, CCL y MEP. Se actualiza todos los días hábiles.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Crect width='18' height='12' fill='%2374ACDF'/%3E%3Crect y='4' width='18' height='4' fill='%23fff'/%3E%3Ccircle cx='9' cy='6' r='1.4' fill='%23F6B40E'/%3E%3C/svg%3E">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+:root {
+  --font-anthropic-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-anthropic-serif: Georgia, "Times New Roman", serif;
+  --color-bg: #faf9f5; --color-panel: #ffffff; --color-fg: #1f1e1d; --color-fg-muted: #6b6a65;
+  --color-border-line: #e3e1d9; --color-bad: #b42318; --color-ok: #1e7a3c; --color-warn: #b7791f;
+  --cds-border: #d9d6cc; --cds-surface-popover: #ffffff; --cds-shadow-popover: 0 4px 16px rgba(0,0,0,.12);
+  --cds-text-secondary: #6b6a65; --cds-chart-axis: #b9b6ac; --cds-chart-grid: #ecebe5; --cds-chart-muted: #a8a59b;
+  --cds-font-size-caption: 12.5px; --cds-font-size-body: 14.5px; --cds-font-size-heading: 17px; --cds-font-size-title: 26px;
+  --cds-font-weight-medium: 600;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 14px; --cds-gap-lg: 28px;
+  --cds-pad-xs: 6px; --cds-pad-sm: 10px; --cds-pad-md: 14px; --cds-pad-lg: 20px; --cds-radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #1c1b19; --color-panel: #262523; --color-fg: #ecebe6; --color-fg-muted: #a3a199;
+    --color-border-line: #3a3935; --color-bad: #f2786d; --color-ok: #5cc27f; --color-warn: #e0a84a;
+    --cds-border: #45433e; --cds-surface-popover: #2e2d2a; --cds-shadow-popover: 0 4px 16px rgba(0,0,0,.5);
+    --cds-text-secondary: #a3a199; --cds-chart-axis: #5d5b55; --cds-chart-grid: #33322e; --cds-chart-muted: #77756e;
+  }
+}
+:root[data-theme="dark"] {
+  --color-bg: #1c1b19; --color-panel: #262523; --color-fg: #ecebe6; --color-fg-muted: #a3a199;
+  --color-border-line: #3a3935; --color-bad: #f2786d; --color-ok: #5cc27f; --color-warn: #e0a84a;
+  --cds-border: #45433e; --cds-surface-popover: #2e2d2a; --cds-shadow-popover: 0 4px 16px rgba(0,0,0,.5);
+  --cds-text-secondary: #a3a199; --cds-chart-axis: #5d5b55; --cds-chart-grid: #33322e; --cds-chart-muted: #77756e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); }
+#dash-root { max-width: 1200px; margin: 0 auto; padding: 24px 16px 40px; }
+.dash-skeleton { color: var(--color-fg-muted); }
+.rx-pie { margin-top: var(--cds-gap-lg); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-align: center; line-height: 1.6; }
+.rx-pie a { color: inherit; }
+.rx-pie .rx-err { color: var(--color-bad); }
+</style>
+<script>
+/* Mini motor de datos: carga los JSON de /data y redibuja la página. */
+(function () {
+  const files = { historico: 'data/historico.json', a3500: 'data/a3500.json', ccl: 'data/ccl.json' };
+  const src = {}, calcs = {}, cache = {}, draws = {}, onData = [];
+  Object.keys(files).forEach((k) => { src[k] = { status: 'loading', data: [] }; });
+
+  function data(id) {
+    if (src[id]) return src[id];
+    if (!calcs[id]) return { status: 'missing', data: [] };
+    if (cache[id]) return cache[id];
+    const c = calcs[id];
+    const ins = c.inputs.map(data);
+    const bad = ins.find((d) => d.status !== 'ok');
+    let out;
+    if (bad) out = { status: bad.status, data: null };
+    else {
+      try { out = { status: 'ok', data: c.fn(...ins.map((d) => d.data)) }; }
+      catch (e) { console.error('calc', id, e); out = { status: 'error', data: null, message: String(e) }; }
+    }
+    return (cache[id] = out);
+  }
+
+  function runDraw(name) {
+    const d = draws[name]; if (!d) return;
+    document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => {
+      try {
+        if (typeof d === 'function') d(el);
+        else {
+          if (!el.__made) { el.replaceChildren(); el.__made = { v: d.mount ? d.mount(el) : undefined }; }
+          if (d.update) d.update(el, el.__made.v);
+        }
+      } catch (e) { console.error('draw', name, e); }
+    });
+  }
+  function runAll() {
+    onData.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+    Object.keys(draws).forEach(runDraw);
+  }
+
+  window.dash = {
+    colors: ['#2f6fb5', '#d4673a', '#3f9a5c', '#8a62b3', '#c49a1b', '#5b8fa8'],
+    data, calc: (id, spec) => { calcs[id] = spec; },
+    loader: () => {},
+    draw: (name, fn) => { if (fn) draws[name] = fn; else runDraw(name); },
+    onData: (fn) => { onData.push(fn); },
+    params: () => ({}), setParams: () => {}, resetParams: () => {}, setLink: () => {}, refresh: () => {},
+    _boot() {
+      runAll();
+      const v = Date.now();
+      Promise.all(Object.entries(files).map(([k, f]) => fetch(f + '?v=' + v, { cache: 'no-store' })
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then((j) => { src[k] = { status: 'ok', data: j }; })
+        .catch((e) => { src[k] = { status: 'error', data: [], message: String(e) }; })))
+        .then(() => { for (const k in cache) delete cache[k]; runAll(); });
+      let w = window.innerWidth, t;
+      window.addEventListener('resize', () => {
+        if (window.innerWidth === w) return; w = window.innerWidth;
+        clearTimeout(t); t = setTimeout(runAll, 150);
+      });
+    }
+  };
+})();
+</script>
+</head>
+<body>
+<div id="dash-root">
+<style>
+.rx { display: flex; flex-direction: column; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+.rx-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-align: center; display: flex; justify-content: center; align-items: center; gap: 0.45em; }
+.rx-flag { flex: 0 0 auto; width: 1.4em; height: 0.93em; border: 1px solid var(--color-border-line); border-radius: 2px; }
+#rx-header .rx-lead { text-align: center; margin-left: auto; margin-right: auto; }
+.rx-lead { margin: var(--cds-gap-xs) 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-body); max-width: 70ch; }
+.rx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 250px)); justify-content: center; gap: var(--cds-gap-md); }
+.rx-cards .rx-card { text-align: center; padding: var(--cds-pad-md); }
+.rx-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+.rx-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; margin: var(--cds-gap-xs) 0; white-space: nowrap; }
+.rx-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-up { color: var(--color-bad); }
+.rx-down { color: var(--color-ok); }
+.rx-h { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-xs); text-align: center; }
+.rx-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: var(--cds-gap-xs) 0 0; }
+.rx-chart { position: relative; min-height: 340px; }
+.rx-chart svg { display: block; width: 100%; }
+.rx-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+.rx-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-sm); font-size: var(--cds-font-size-caption); white-space: nowrap; }
+.rx-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-sm); }
+.rx-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.rx-legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.rx-tablewrap { overflow-x: auto; }
+.rx-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-body); font-variant-numeric: tabular-nums; }
+.rx-table th, .rx-table td { padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); text-align: right; white-space: nowrap; }
+.rx-table th { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); }
+.rx-table th:first-child, .rx-table td:first-child, .rx-table th:nth-child(2), .rx-table td:nth-child(2) { text-align: left; }
+.rx-muted { color: var(--color-fg-muted); }
+.rx-fail { color: var(--color-bad); font-size: var(--cds-font-size-caption); }
+.rx-seg { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: var(--cds-gap-sm); }
+.rx-seg button { font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); border-radius: 999px; cursor: pointer; }
+.rx-seg button[aria-pressed="true"] { background: var(--color-fg); color: var(--color-panel); border-color: var(--color-fg); }
+.rx-heatwrap { overflow-x: auto; }
+.rx-heatwrap table { border-collapse: separate; border-spacing: 2px; margin: 0 auto; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.rx-heatwrap th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); padding: 4px 6px; white-space: nowrap; text-align: center; }
+.rx-heatwrap td { padding: 6px 7px; min-width: 54px; text-align: center; white-space: nowrap; border-radius: 3px; color: var(--color-fg); }
+.rx-heatwrap td.rx-diag { font-weight: var(--cds-font-weight-medium); background: #1E5631; color: #FFFFFF; padding: 4px 7px; line-height: 1.25; }
+.rx-heatwrap td.rx-diag .rx-diag-t { font-weight: 400; font-size: 0.92em; opacity: 0.9; }
+.rx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rx-heatscale { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-heatscales { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--cds-gap-xs) var(--cds-gap-lg); margin-top: var(--cds-gap-sm); }
+.rx-heatscales .rx-heatscale { margin-top: 0; }
+.rx-heatscale b { font-weight: var(--cds-font-weight-medium); color: var(--color-fg); }
+.rx-heatscale i { width: 140px; height: 8px; border-radius: 4px; display: inline-block; }
+.rx-spark { position: relative; min-height: 120px; margin-top: var(--cds-gap-sm); }
+.rx-spark svg { display: block; width: 100%; }
+.rx-aviso { margin: var(--cds-gap-sm) auto 0; max-width: 70ch; text-align: center; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-xs) var(--cds-pad-sm); }
+.rx-spark text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+</style>
+
+<div class="rx">
+  <header id="rx-header">
+    <h1 class="rx-title"><svg class="rx-flag" viewBox="0 0 18 12" role="img" aria-label="Bandera argentina"><rect width="18" height="12" fill="#74ACDF"></rect><rect y="4" width="18" height="4" fill="#FFFFFF"></rect><circle cx="9" cy="6" r="1.4" fill="#F6B40E"></circle></svg>Mercado Cambiario Argentino - Curva de dólar futuro — Matba Rofex (A3)</h1>
+    <p class="rx-lead"><span data-draw="lead-pick"></span><span class="rx-lead-a">Al cierre del <b data-draw="fecha" data-source="resumen" data-field="fecha" data-row="0" class="dash-skeleton">—</b>.</span><span class="rx-lead-more" hidden="">Contra la rueda anterior (<b data-draw="fecha-prev" data-source="resumen" data-field="fechaPrev" data-row="0">—</b>), la tasa del primer vencimiento líquido se movió <b data-draw="cambio-corta" data-source="resumen" data-field="cambioCorta" data-row="0">—</b> pb.</span></p>
+    <p class="rx-aviso" id="rx-aviso" hidden=""><b>Atención:</b> A3 todavía no publicó los precios de ajuste de hoy. Los precios y tasas que se muestran corresponden a la rueda anterior (<b data-draw="aviso-fecha" data-source="resumen" data-field="fecha" data-row="0">—</b>).</p>
+  </header>
+
+  <section class="rx-cards" id="rx-cards">
+    <div class="rx-card" id="card-spot">
+      <div class="rx-label">Dólar de referencia A3500 (BCRA)</div>
+      <div class="rx-big" data-draw="spot-big" data-source="resumen" data-field="spot" data-row="0">—</div>
+      <div class="rx-sub"><span data-draw="spot-var" data-source="resumen" data-field="varSpot" data-row="0">—</span> (<span data-draw="spot-var-pct" data-source="resumen" data-field="varSpotPct" data-row="0">—</span>) vs rueda anterior</div>
+      <div class="rx-sub">YTD: <b data-draw="a35-var" data-source="a3500var" data-field="variacion" data-row="0">—</b></div>
+    </div>
+    <div class="rx-card" id="card-ccl">
+      <div class="rx-label">Dólar CCL (AL30 / AL30C, BYMA)</div>
+      <div class="rx-big" data-draw="ccl-fin" data-source="cclvar" data-field="fin" data-row="0">—</div>
+      <div class="rx-sub">Al <span data-draw="ccl-ffin" data-source="cclvar" data-field="fechaFin" data-row="0">—</span></div>
+      <div class="rx-sub">YTD: <b data-draw="ccl-var" data-source="cclvar" data-field="variacion" data-row="0">—</b></div>
+    </div>
+    <div class="rx-card" id="card-mep">
+      <div class="rx-label">Dólar MEP (AL30 / AL30D, BYMA)</div>
+      <div class="rx-big" data-draw="mep-fin" data-source="mepvar" data-field="fin" data-row="0">—</div>
+      <div class="rx-sub">Al <span data-draw="mep-ffin" data-source="mepvar" data-field="fechaFin" data-row="0">—</span></div>
+      <div class="rx-sub">YTD: <b data-draw="mep-var" data-source="mepvar" data-field="variacion" data-row="0">—</b></div>
+    </div>
+  </section>
+
+  <section class="rx-card" id="rx-a3500-ccl">
+    <h2 class="rx-h">A3500, CCL y MEP,  Evolución 2026</h2>
+    <div class="rx-spark" data-draw="mes-chart" data-source="a3500 cclmes mepmes brecha canje"></div>
+  </section>
+
+  <section class="rx-card" id="rx-curva">
+    <h2 class="rx-h">Curva de tasas implícitas (TNA)</h2>
+    <div class="rx-chart" data-draw="chart" data-source="curva forwards"></div>
+    <div class="rx-legend" data-draw="legend"></div>
+  </section>
+
+  <section class="rx-card" id="rx-heat">
+    <h2 class="rx-h">Precios de futuros, Pases y tasas forward entre todos los vencimientos</h2>
+    <div class="rx-heat" data-draw="heat" data-source="matriz"></div>
+  </section>
+
+  <section class="rx-card" id="rx-tabla">
+    <h2 class="rx-h">Contratos de la última rueda</h2>
+    <div class="rx-tablewrap">
+      <table class="rx-table" data-source="ultima" data-row-key="contrato">
+        <thead><tr>
+          <th data-field="contrato">Contrato</th>
+          <th data-field="vencimiento">Vencimiento</th>
+          <th data-field="precio">Precio</th>
+          <th data-field="dias">Días</th>
+          <th data-field="devaluacion">Devaluación implícita</th>
+          <th data-field="tna">TNA</th>
+          <th data-field="tea">TEA</th>
+          <th data-field="volumen">Volumen (contratos)</th>
+          <th data-field="interesAbierto">Interés abierto</th>
+        </tr></thead>
+        <tbody data-draw="tbody"></tbody>
+      </table>
+    </div>
+    <p class="rx-note">Devaluación implícita = precio del futuro / spot − 1. TNA = devaluación × 365 / días. TEA = (1 + devaluación)^(365 / días) − 1. Los tramos más largos suelen tener poco volumen y sus precios pueden saltar.</p>
+  </section>
+</div>
+
+<script>
+{
+  dash.calc('curva', {
+    title: 'Tasas implícitas por contrato',
+    description: 'Días al vencimiento, devaluación implícita, TNA y TEA de cada contrato en cada rueda.',
+    inputs: ['historico'],
+    fn: (historico) => historico.map((r) => {
+      const precio = Number(r.precio), spot = Number(r.spot);
+      const dias = Math.round((Date.parse(r.vencimiento + 'T00:00:00Z') - Date.parse(r.fecha + 'T00:00:00Z')) / 86400000);
+      const devaluacion = precio / spot - 1;
+      const tna = dias > 0 ? devaluacion * 365 / dias : null;
+      const tea = dias > 0 ? Math.pow(1 + devaluacion, 365 / dias) - 1 : null;
+      const spotAnterior = r.spotAnterior != null && r.spotAnterior !== '' ? Number(r.spotAnterior) : null;
+      const interesAbierto = r.interesAbierto != null && r.interesAbierto !== '' ? Number(r.interesAbierto) : null;
+      const num = (v) => v != null && v !== '' ? Number(v) : null;
+      return { fecha: r.fecha, contrato: r.contrato, vencimiento: r.vencimiento, precio, spot, spotAnterior, interesAbierto, volumen: num(r.volumen), volSpotUsdM: num(r.volSpotUsdM), volFuturosUsdM: num(r.volFuturosUsdM), dias, devaluacion, tna, tea, liquido: dias >= 7 };
+    })
+  });
+
+  dash.calc('ultima', {
+    title: 'Última rueda y cambio contra la anterior',
+    description: 'Contratos de la última rueda, con la variación de su TNA en puntos básicos contra la rueda anterior.',
+    inputs: ['curva'],
+    fn: (curva) => {
+      const fechas = [...new Set(curva.map((r) => r.fecha))].sort();
+      const ult = fechas[fechas.length - 1], prev = fechas[fechas.length - 2];
+      const prevMap = new Map(curva.filter((r) => r.fecha === prev).map((r) => [r.contrato, r.tna]));
+      return curva.filter((r) => r.fecha === ult).sort((a, b) => a.dias - b.dias).map((r) => ({
+        contrato: r.contrato, vencimiento: r.vencimiento, precio: r.precio, dias: r.dias,
+        devaluacion: r.devaluacion, tna: r.tna, tea: r.tea,
+        volumen: r.volumen, interesAbierto: r.interesAbierto,
+        cambioTna: prevMap.has(r.contrato) && r.tna != null && prevMap.get(r.contrato) != null ? Math.round((r.tna - prevMap.get(r.contrato)) * 10000) : null
+      }));
+    }
+  });
+
+  dash.calc('resumen', {
+    title: 'Resumen de la última rueda',
+    description: 'Spot, TNA del primer vencimiento líquido y del último, y sus cambios contra la rueda anterior.',
+    inputs: ['curva'],
+    fn: (curva) => {
+      const fechas = [...new Set(curva.map((r) => r.fecha))].sort();
+      const ult = fechas[fechas.length - 1], prev = fechas[fechas.length - 2] || null;
+      const hoy = curva.filter((r) => r.fecha === ult && r.liquido).sort((a, b) => a.dias - b.dias);
+      const ant = new Map(curva.filter((r) => r.fecha === prev).map((r) => [r.contrato, r.tna]));
+      const corta = hoy[0], larga = hoy[hoy.length - 1];
+      const cambio = (r) => r && ant.has(r.contrato) ? Math.round((r.tna - ant.get(r.contrato)) * 10000) : null;
+      const hoyAny = curva.find((r) => r.fecha === ult);
+      const prevAny = prev ? curva.find((r) => r.fecha === prev) : null;
+      const spotHoy = hoyAny ? hoyAny.spot : null;
+      const spotPrev = prevAny ? prevAny.spot : (hoyAny ? hoyAny.spotAnterior : null);
+      const varSpot = spotHoy != null && spotPrev ? spotHoy - spotPrev : null;
+      return [{
+        fecha: ult, spot: spotHoy, spotPrev, varSpot, varSpotPct: varSpot != null ? varSpot / spotPrev : null,
+        volSpotUsdM: hoyAny ? hoyAny.volSpotUsdM : null, volFuturosUsdM: hoyAny ? hoyAny.volFuturosUsdM : null,
+        contratoCorto: corta ? corta.contrato : null, tnaCorta: corta ? corta.tna : null, cambioCorta: cambio(corta),
+        contratoLargo: larga ? larga.contrato : null, tnaLarga: larga ? larga.tna : null, cambioLarga: cambio(larga),
+        fechaPrev: prev, nFechas: fechas.length, primeraFecha: fechas[0]
+      }];
+    }
+  });
+
+  dash.calc('forwards', {
+    title: 'Tasas forward entre vencimientos',
+    description: 'TNA implícita entre cada par de vencimientos consecutivos de la última rueda: (precio del más largo / precio del más corto − 1) × 365 / días entre ambos.',
+    inputs: ['curva'],
+    fn: (curva) => {
+      const fechas = [...new Set(curva.map((r) => r.fecha))].sort();
+      const ult = fechas[fechas.length - 1];
+      const pts = curva.filter((r) => r.fecha === ult && r.liquido).sort((a, b) => a.dias - b.dias);
+      return pts.slice(1).map((r, k) => {
+        const a = pts[k], dd = r.dias - a.dias;
+        return {
+          tramo: a.contrato.replace('DLR/', '') + ' → ' + r.contrato.replace('DLR/', ''),
+          desde: a.contrato, contrato: r.contrato, vencimiento: r.vencimiento, dias: dd,
+          tnaForward: dd > 0 ? (r.precio / a.precio - 1) * 365 / dd : null
+        };
+      });
+    }
+  });
+
+  dash.calc('a3500var', {
+    title: 'Variación del A3500 en el período',
+    description: 'Cierre de 2025 y último dato de la serie mensual, y su variación porcentual en el año.',
+    inputs: ['a3500'],
+    fn: (a3500) => {
+      const s = a3500.map((r) => ({ fecha: r.fecha, v: Number(r.a3500) })).filter((r) => isFinite(r.v)).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      if (!s.length) return [];
+      const a = s[0], b = s[s.length - 1];
+      return [{ fechaInicio: a.fecha, inicio: a.v, fechaFin: b.fecha, fin: b.v, variacion: b.v / a.v - 1 }];
+    }
+  });
+
+  dash.calc('cclmes', {
+    title: 'CCL de cierre de cada mes',
+    description: 'CCL implícito de cada cierre mensual: precio del AL30 en pesos / precio del AL30C en dólar cable.',
+    inputs: ['ccl'],
+    fn: (ccl) => ccl.map((r) => ({ fecha: r.fecha, ccl: Number(r.al30) / Number(r.al30c) }))
+      .filter((r) => isFinite(r.ccl)).sort((a, b) => a.fecha.localeCompare(b.fecha))
+  });
+
+  dash.calc('cclvar', {
+    title: 'Variación del CCL en el año',
+    description: 'CCL al cierre de 2025 y último dato, y su variación porcentual en el año.',
+    inputs: ['cclmes'],
+    fn: (cclmes) => {
+      if (!cclmes.length) return [];
+      const a = cclmes[0], b = cclmes[cclmes.length - 1];
+      return [{ fechaInicio: a.fecha, inicio: a.ccl, fechaFin: b.fecha, fin: b.ccl, variacion: b.ccl / a.ccl - 1 }];
+    }
+  });
+
+  dash.calc('mepmes', {
+    title: 'MEP de cierre de cada mes',
+    description: 'Dólar MEP implícito de cada cierre mensual: precio del AL30 en pesos / precio del AL30D en dólar MEP.',
+    inputs: ['ccl'],
+    fn: (ccl) => ccl.map((r) => ({ fecha: r.fecha, mep: Number(r.al30) / Number(r.al30d) }))
+      .filter((r) => isFinite(r.mep)).sort((a, b) => a.fecha.localeCompare(b.fecha))
+  });
+
+  dash.calc('mepvar', {
+    title: 'Variación del MEP en el año',
+    description: 'MEP al cierre de 2025 y último dato, y su variación porcentual en el año.',
+    inputs: ['mepmes'],
+    fn: (mepmes) => {
+      if (!mepmes.length) return [];
+      const a = mepmes[0], b = mepmes[mepmes.length - 1];
+      return [{ fechaInicio: a.fecha, inicio: a.mep, fechaFin: b.fecha, fin: b.mep, variacion: b.mep / a.mep - 1 }];
+    }
+  });
+
+  dash.calc('canje', {
+    title: 'Canje CCL / MEP al cierre de cada mes',
+    description: 'Canje de cada cierre mensual: CCL / MEP − 1, para las fechas que están en las dos series.',
+    inputs: ['cclmes', 'mepmes'],
+    fn: (cclmes, mepmes) => {
+      const mep = new Map(mepmes.map((r) => [r.fecha, r.mep]));
+      return cclmes.filter((r) => mep.has(r.fecha) && mep.get(r.fecha) > 0)
+        .map((r) => ({ fecha: r.fecha, canje: r.ccl / mep.get(r.fecha) - 1 }))
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    }
+  });
+
+  dash.calc('brecha', {
+    title: 'Brecha CCL / A3500 al cierre de cada mes',
+    description: 'Brecha de cada cierre mensual: CCL / A3500 − 1, para las fechas que están en las dos series.',
+    inputs: ['a3500', 'cclmes'],
+    fn: (a3500, cclmes) => {
+      const ref = new Map(a3500.map((r) => [r.fecha, Number(r.a3500)]));
+      return cclmes.filter((r) => ref.has(r.fecha) && ref.get(r.fecha) > 0)
+        .map((r) => ({ fecha: r.fecha, brecha: r.ccl / ref.get(r.fecha) - 1 }))
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    }
+  });
+
+  dash.calc('matriz', {
+    title: 'Pases y tasas forward entre todos los vencimientos',
+    description: 'Para cada par de contratos de la última rueda con 7 días o más al vencimiento: pase en pesos = precio del largo − precio del corto; pase % = precio largo / precio corto − 1; tasa forward TNA = pase % × 365 / días entre ambos. En la diagonal (mismo contrato) va su precio.',
+    inputs: ['curva'],
+    fn: (curva) => {
+      const fechas = [...new Set(curva.map((r) => r.fecha))].sort();
+      const ult = fechas[fechas.length - 1];
+      const pts = curva.filter((r) => r.fecha === ult && r.liquido).sort((a, b) => a.dias - b.dias);
+      const out = [];
+      pts.forEach((a, i) => pts.forEach((b, j) => {
+        if (j < i) return;
+        const dd = b.dias - a.dias;
+        out.push({ corto: a.contrato, largo: b.contrato, precioCorto: a.precio, precioLargo: b.precio, tnaLargo: b.tna, dias: dd,
+          pase: b.precio - a.precio, pasePct: b.precio / a.precio - 1, tnaForward: dd > 0 ? (b.precio / a.precio - 1) * 365 / dd : null });
+      }));
+      return out;
+    }
+  });
+
+  window.rxFwdColor = () => (dash.colors.length > 4 ? dash.colors[4] : 'var(--color-warn)');
+
+  window.rxFmt = {
+    pct: (x) => x == null || !isFinite(x) ? '—' : (x * 100).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%',
+    pct2: (x) => x == null || !isFinite(x) ? '—' : (x * 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%',
+    num: (x, d = 1) => x == null || !isFinite(x) ? '—' : Number(x).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d }),
+    peso: (x) => x == null || !isFinite(x) ? '—' : '$' + Number(x).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    fecha: (s) => s ? s.split('-').reverse().join('/') : '—',
+    bp: (x) => x == null ? 'sin rueda anterior' : (x > 0 ? '+' : '') + x + ' pb vs rueda anterior'
+  };
+}
+</script>
+
+<script>
+{
+  const F = window.rxFmt;
+  const res = () => dash.data('resumen');
+  const row = () => (res().status === 'ok' && res().data && res().data[0]) || null;
+  const text = (name, get) => dash.draw(name, (el) => {
+    const r = row();
+    el.classList.remove('dash-skeleton');
+    el.textContent = r ? get(r) : (res().status === 'error' ? 'error' : '—');
+  });
+
+  text('fecha', (r) => F.fecha(r.fecha));
+  text('spot', (r) => F.peso(r.spot));
+  text('tna-corta', (r) => F.pct(r.tnaCorta));
+  text('tna-larga', (r) => F.pct(r.tnaLarga));
+  text('fecha-prev', (r) => F.fecha(r.fechaPrev));
+  text('aviso-fecha', (r) => F.fecha(r.fecha));
+  text('cambio-corta', (r) => r.cambioCorta == null ? '—' : (r.cambioCorta > 0 ? '+' : '') + r.cambioCorta);
+  text('spot-big', (r) => F.peso(r.spot));
+  text('spot-var', (r) => r.varSpot == null ? 'sin dato' : (r.varSpot > 0 ? '+' : r.varSpot < 0 ? '−' : '') + F.peso(Math.abs(r.varSpot)));
+  text('spot-var-pct', (r) => r.varSpotPct == null ? '—' : (r.varSpotPct > 0 ? '+' : '') + F.pct2(r.varSpotPct));
+  text('vol-fut', (r) => r.volFuturosUsdM == null ? '—' : F.num(r.volFuturosUsdM, 0));
+  text('vol-spot', (r) => r.volSpotUsdM == null ? '—' : F.num(r.volSpotUsdM, 2));
+  text('corta-big', (r) => F.pct(r.tnaCorta));
+  text('corta-contrato', (r) => r.contratoCorto || '—');
+  text('larga-big', (r) => F.pct(r.tnaLarga));
+  text('larga-contrato', (r) => r.contratoLargo || '—');
+  text('nfechas', (r) => String(r.nFechas));
+  text('primera', (r) => F.fecha(r.primeraFecha));
+
+  const a35 = () => { const d = dash.data('a3500var'); return (d.status === 'ok' && d.data && d.data[0]) || null; };
+  const a35text = (name, get) => dash.draw(name, (el) => { const r = a35(); el.textContent = r ? get(r) : '—'; });
+  a35text('a35-ini', (r) => F.peso(r.inicio));
+  a35text('a35-fini', (r) => F.fecha(r.fechaInicio));
+  a35text('a35-fin', (r) => F.peso(r.fin));
+  a35text('a35-ffin', (r) => F.fecha(r.fechaFin));
+  a35text('a35-var', (r) => (r.variacion > 0 ? '+' : '') + F.pct2(r.variacion));
+
+  // A3500 y CCL de cierre de cada mes, en un solo gráfico.
+  dash.draw('mes-chart', (el) => {
+    el.replaceChildren();
+    const da = dash.data('a3500'), dc = dash.data('cclmes'), dm = dash.data('mepmes');
+    if (da.status === 'error' || dc.status === 'error' || dm.status === 'error') { const p = document.createElement('p'); p.className = 'rx-fail'; p.textContent = 'No se pudo cargar la serie del A3500 o del CCL.'; el.append(p); return; }
+    const mk = (rows, key) => (rows || []).map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r[key]) })).filter((r) => isFinite(r.v)).sort((a, b) => a.t - b.t);
+    const series = [
+      { name: 'A3500', color: dash.colors[0], pts: da.status === 'ok' ? mk(da.data, 'a3500') : [] },
+      { name: 'CCL', color: dash.colors.length > 1 ? dash.colors[1] : dash.colors[0], pts: dc.status === 'ok' ? mk(dc.data, 'ccl') : [] },
+      { name: 'MEP', color: dash.colors.length > 2 ? dash.colors[2] : dash.colors[0], pts: dm.status === 'ok' ? mk(dm.data, 'mep') : [] }
+    ].filter((s) => s.pts.length);
+    if (!series.length) { el.textContent = '—'; return; }
+    const all = series.flatMap((s) => s.pts);
+    const db = dash.data('brecha');
+    const br = db.status === 'ok' && Array.isArray(db.data) ? db.data.map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r.brecha) })).filter((r) => isFinite(r.v)) : [];
+    const dk = dash.data('canje');
+    const cj = dk.status === 'ok' && Array.isArray(dk.data) ? dk.data.map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r.canje) })).filter((r) => isFinite(r.v)) : [];
+    const W = Math.max(el.clientWidth, 280), H = br.length ? 400 : 260, m = { t: 22, r: br.length ? 52 : 16, b: 22, l: 62 };
+    // Con brecha: los dólares arriba y la brecha en una franja abajo, para que no se pisen las etiquetas.
+    const split = br.length ? m.t + (H - m.t - m.b) * 0.68 : H - m.b;
+    // Dejo un espacio a la derecha del último punto para escribir los últimos valores sin que los tape la curva.
+    // El eje de brecha y canje va pegado al final de las curvas, en la franja de abajo; arriba, ese mismo margen lleva los últimos valores.
+    m.r = 80;
+    const x = d3.scaleUtc().domain(d3.extent(all, (p) => p.t)).range([m.l, W - m.r - 22]);
+    const y = d3.scaleLinear().domain(d3.extent(all, (p) => p.v)).nice(4).range([split, m.t]);
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+      .attr('role', 'img').attr('aria-label', 'A3500 y dólar contado con liquidación al cierre de cada mes desde fin de 2025');
+    const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const fechas = [...new Set(all.map((p) => +p.t))].sort((a, b) => a - b).map((n) => new Date(n));
+    const step = (W - m.l - m.r) / Math.max(1, fechas.length - 1) < 40 ? 2 : 1;
+    const tv = fechas.filter((t, k) => k % step === 0 || k === fechas.length - 1);
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(tv).tickFormat((t) => MES[t.getUTCMonth()] + ' ' + String(t.getUTCFullYear()).slice(2)).tickSizeOuter(0))
+      .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + v.toLocaleString('es-AR')).tickSize(-(W - m.l - m.r)))
+      .call((g) => g.select('.domain').remove())
+      .call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true;
+    // Solo puntos, cada uno con su valor. Las etiquetas van a la derecha del punto y se corren en vertical para no pisarse.
+    const lab = [];
+    series.forEach((s) => s.pts.forEach((p) => lab.push({ s, p, x: x(p.t), y: y(p.v) })));
+    const stepPx = (W - m.l - m.r - 22) / Math.max(1, fechas.length - 1);
+    const cada = stepPx < 62 ? 2 : 1;
+    const idx = new Map(fechas.map((t, k) => [+t, k]));
+    const visibles = lab.filter((l) => { const k = idx.get(+l.p.t); return k % cada === 0 || k === fechas.length - 1; });
+    d3.group(visibles, (l) => +l.p.t).forEach((g) => {
+      g.sort((a, b) => a.y - b.y);
+      g.forEach((l) => { l.ly = l.y; });
+      for (let k = 1; k < g.length; k++) if (g[k].ly - g[k - 1].ly < 13) g[k].ly = g[k - 1].ly + 13;
+      const corr = d3.mean(g, (l) => l.ly - l.y);
+      g.forEach((l) => { l.ly -= corr; });
+      const abajo = g[g.length - 1].ly - (split - 2), arriba = m.t - g[0].ly;
+      if (abajo > 0) g.forEach((l) => { l.ly -= abajo; });
+      else if (arriba > 0) g.forEach((l) => { l.ly += arriba; });
+    });
+    const gl = svg.append('g');
+    visibles.forEach((l) => {
+      if (Math.abs(l.ly - l.y) > 4) gl.append('line').attr('x1', l.x + 3).attr('y1', l.y).attr('x2', l.x + 7).attr('y2', l.ly).style('stroke', l.s.color).attr('stroke-width', 1);
+      gl.append('text').attr('x', l.x + 8).attr('y', l.ly + 4).attr('text-anchor', 'start').style('fill', l.s.color)
+        .style('font-weight', 'var(--cds-font-weight-medium)').style('font-size', '11px')
+        .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
+        .text('$' + F.num(l.p.v, 0));
+    });
+    series.forEach((s) => {
+      svg.append('g').selectAll('circle').data(s.pts).join('circle')
+        .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p.v)).attr('r', 4).style('fill', s.color);
+      svg.append('g').selectAll('circle').data(s.pts).join('circle')
+        .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p.v)).attr('r', 8).style('fill', 'transparent')
+        .on('pointerenter', (ev, p) => {
+          tip.textContent = `${F.fecha(p.fecha)} · ${s.name} $${F.num(p.v, 2)}`;
+          tip.hidden = false;
+          const bx = el.getBoundingClientRect();
+          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
+          left = Math.min(left, bx.width - tip.offsetWidth - 4);
+          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; });
+    });
+    // Brecha CCL / A3500 en el eje derecho, solo puntos con su porcentaje.
+    const bc = window.rxFwdColor();
+    if (br.length) {
+      const y2 = d3.scaleLinear().domain([0, d3.max(br.concat(cj), (p) => p.v) * 1.15]).nice(3).range([H - m.b - 14, split + 22]);
+      svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(3).tickFormat((v) => (v * 100).toFixed(0) + '%').tickSizeOuter(0))
+        .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'))
+        .call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-axis)'));
+      svg.append('g').selectAll('rect').data(br).join('rect')
+        .attr('x', (p) => x(p.t) - 4).attr('y', (p) => y2(p.v) - 4).attr('width', 8).attr('height', 8).style('fill', bc)
+        .on('pointerenter', (ev, p) => {
+          tip.textContent = `${F.fecha(p.fecha)} · brecha CCL / A3500 ${F.pct(p.v)}`;
+          tip.hidden = false;
+          const bx = el.getBoundingClientRect();
+          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
+          left = Math.min(left, bx.width - tip.offsetWidth - 4);
+          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; });
+      const every = (W - m.l - m.r) / Math.max(1, br.length - 1) < 40 ? 2 : 1;
+      svg.append('g').selectAll('text').data(br.filter((p, k) => k % every === 0 || k === br.length - 1)).join('text')
+        .attr('x', (p) => x(p.t)).attr('y', (p) => y2(p.v) - 8).attr('text-anchor', 'middle').style('fill', bc)
+        .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
+        .text((p) => F.pct(p.v));
+      // Canje CCL / MEP: puntos redondos en el mismo eje, con el porcentaje debajo.
+      if (cj.length) {
+        const kc = dash.colors.length > 3 ? dash.colors[3] : 'var(--color-fg-muted)';
+        svg.append('g').selectAll('circle').data(cj).join('circle')
+          .attr('cx', (p) => x(p.t)).attr('cy', (p) => y2(p.v)).attr('r', 4.5).style('fill', kc)
+          .on('pointerenter', (ev, p) => {
+            tip.textContent = `${F.fecha(p.fecha)} · canje CCL / MEP ${F.pct(p.v)}`;
+            tip.hidden = false;
+            const bx = el.getBoundingClientRect();
+            let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
+            left = Math.min(left, bx.width - tip.offsetWidth - 4);
+            tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+          })
+          .on('pointerleave', () => { tip.hidden = true; });
+        svg.append('g').selectAll('text').data(cj.filter((p, k) => k % every === 0 || k === cj.length - 1)).join('text')
+          .attr('x', (p) => x(p.t)).attr('y', (p) => y2(p.v) + 16).attr('text-anchor', 'middle').style('fill', kc)
+          .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
+          .text((p) => F.pct(p.v));
+        window.rxCanjeColor = kc;
+      }
+    }
+    el.append(tip);
+    const lg = document.createElement('div'); lg.className = 'rx-legend';
+    series.forEach((s) => {
+      const sp = document.createElement('span');
+      const sw = document.createElement('i'); sw.style.background = s.color; sw.style.width = '9px'; sw.style.height = '9px'; sw.style.borderRadius = '50%';
+      sp.append(sw, document.createTextNode(s.name + ' (eje izquierdo)'));
+      lg.append(sp);
+    });
+    // Brecha y canje: leyenda abajo del gráfico.
+    const lg2 = document.createElement('div'); lg2.className = 'rx-legend';
+    if (br.length) {
+      const sp = document.createElement('span');
+      const sw = document.createElement('i'); sw.style.background = bc; sw.style.width = '8px'; sw.style.height = '8px';
+      sp.append(sw, document.createTextNode('Brecha CCL / A3500 (eje derecho)'));
+      lg2.append(sp);
+    }
+    if (br.length && cj.length) {
+      const sp = document.createElement('span');
+      const sw = document.createElement('i'); sw.style.background = dash.colors.length > 3 ? dash.colors[3] : 'var(--color-fg-muted)'; sw.style.width = '9px'; sw.style.height = '9px'; sw.style.borderRadius = '50%';
+      sp.append(sw, document.createTextNode('Canje CCL / MEP (eje derecho)'));
+      lg2.append(sp);
+    }
+    lg.style.margin = '0 0 var(--cds-gap-sm)';
+    lg.style.justifyContent = 'center';
+    lg2.style.justifyContent = 'center';
+    el.prepend(lg);
+    if (lg2.children.length) el.append(lg2);
+  });
+
+  // Mapa de calor: filas = contrato corto, columnas = contrato largo; diagonal = precio.
+  dash.draw('heat', (el) => {
+    const d = dash.data('matriz');
+    el.replaceChildren();
+    if (d.status === 'error') { const p = document.createElement('p'); p.className = 'rx-fail'; p.textContent = 'No se pudo calcular la matriz.'; el.append(p); return; }
+    if (d.status !== 'ok' || !Array.isArray(d.data) || !d.data.length) { el.textContent = '—'; return; }
+    const rows = d.data;
+    const cs = [...new Set(rows.map((r) => r.corto))];
+    const key = new Map(rows.map((r) => [r.corto + '|' + r.largo, r]));
+    const corto = (c) => c.replace('DLR/', '');
+    // Arriba de la diagonal: tasa forward (TNA). Debajo: pase en pesos. Cada triángulo con su color y su escala.
+    const cT = dash.colors[0], cP = dash.colors.length > 1 ? dash.colors[1] : dash.colors[0];
+    const pares = rows.filter((r) => r.corto !== r.largo);
+    const tn = pares.map((r) => r.tnaForward).filter((v) => v != null && isFinite(v));
+    const ps = pares.map((r) => r.pase).filter((v) => v != null && isFinite(v));
+    const tLo = d3.min(tn), tHi = d3.max(tn), pLo = d3.min(ps), pHi = d3.max(ps);
+    const paint = (td, v, lo, hi, c) => {
+      const t = hi > lo ? (v - lo) / (hi - lo) : 0.5;
+      const pct = Math.round(12 + t * 70);
+      td.style.background = `color-mix(in srgb, ${c} ${pct}%, var(--color-panel))`;
+      if (pct > 52) td.style.color = 'var(--color-panel)';
+    };
+    const info = (r) => `${corto(r.corto)} → ${corto(r.largo)} · ${r.dias} días · pase $${F.num(r.pase, 1)} · TNA forward ${F.pct(r.tnaForward)}`;
+    const wrap = document.createElement('div'); wrap.className = 'rx-heatwrap';
+    const tb = document.createElement('table');
+    const cap = document.createElement('caption'); cap.className = 'rx-sr';
+    cap.textContent = 'Arriba de la diagonal, tasa forward TNA entre el contrato de la fila y el de la columna. Debajo de la diagonal, pase en pesos. En la diagonal, el precio de cada contrato.';
+    tb.append(cap);
+    const hr = tb.createTHead().insertRow();
+    hr.append(document.createElement('th'));
+    cs.forEach((c) => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = corto(c); hr.append(th); });
+    const body = tb.createTBody();
+    cs.forEach((a, i) => {
+      const tr = body.insertRow();
+      const th = document.createElement('th'); th.scope = 'row'; th.textContent = corto(a); tr.append(th);
+      cs.forEach((b, j) => {
+        const td = tr.insertCell();
+        if (i === j) { const r = key.get(a + '|' + a); if (r) {
+          td.className = 'rx-diag';
+          const p1 = document.createElement('div'); p1.className = 'rx-diag-p'; p1.textContent = '$' + F.num(r.precioLargo, 1);
+          const p2 = document.createElement('div'); p2.className = 'rx-diag-t'; p2.textContent = F.pct(r.tnaLargo);
+          td.append(p1, p2);
+          td.title = `${a} · precio de ajuste $${F.num(r.precioLargo, 1)} · TNA implícita ${F.pct(r.tnaLargo)}`;
+        } return; }
+        const r = i < j ? key.get(a + '|' + b) : key.get(b + '|' + a);
+        if (!r) return;
+        if (i < j) { if (r.tnaForward != null) paint(td, r.tnaForward, tLo, tHi, cT); td.textContent = F.pct(r.tnaForward); }
+        else { paint(td, r.pase, pLo, pHi, cP); td.textContent = '$' + F.num(r.pase, 1); }
+        td.title = info(r);
+      });
+    });
+    wrap.append(tb);
+    const scale = (label, lo, hi, c) => {
+      const box = document.createElement('div'); box.className = 'rx-heatscale';
+      const n = document.createElement('b'); n.textContent = label;
+      const s1 = document.createElement('span'); s1.textContent = lo;
+      const g = document.createElement('i'); g.style.background = `linear-gradient(90deg, color-mix(in srgb, ${c} 12%, var(--color-panel)), color-mix(in srgb, ${c} 82%, var(--color-panel)))`;
+      const s2 = document.createElement('span'); s2.textContent = hi;
+      box.append(n, s1, g, s2);
+      return box;
+    };
+    const scales = document.createElement('div'); scales.className = 'rx-heatscales';
+    scales.append(scale('Tasa forward TNA (arriba de la diagonal)', F.pct(tLo), F.pct(tHi), cT),
+      scale('Pase en $ (debajo de la diagonal)', '$' + F.num(pLo, 1), '$' + F.num(pHi, 1), cP));
+    el.append(wrap, scales);
+  });
+
+  const cclv = () => { const d = dash.data('cclvar'); return (d.status === 'ok' && d.data && d.data[0]) || null; };
+  const ccltext = (name, get) => dash.draw(name, (el) => { const r = cclv(); el.textContent = r ? get(r) : '—'; });
+  ccltext('ccl-ini', (r) => '$' + F.num(r.inicio, 2));
+  ccltext('ccl-fin', (r) => '$' + F.num(r.fin, 2));
+  ccltext('ccl-var', (r) => (r.variacion > 0 ? '+' : '') + F.pct2(r.variacion));
+  ccltext('ccl-ffin', (r) => F.fecha(r.fechaFin));
+  const mepv = () => { const d = dash.data('mepvar'); return (d.status === 'ok' && d.data && d.data[0]) || null; };
+  const meptext = (name, get) => dash.draw(name, (el) => { const r = mepv(); el.textContent = r ? get(r) : '—'; });
+  meptext('mep-ini', (r) => '$' + F.num(r.inicio, 2));
+  meptext('mep-fin', (r) => '$' + F.num(r.fin, 2));
+  meptext('mep-var', (r) => (r.variacion > 0 ? '+' : '') + F.pct2(r.variacion));
+  meptext('mep-ffin', (r) => F.fecha(r.fechaFin));
+
+  const cambio = (name, key) => dash.draw(name, (el) => {
+    const r = row();
+    const v = r ? r[key] : null;
+    el.textContent = r ? F.bp(v) : '—';
+    el.className = v == null ? '' : (v > 0 ? 'rx-up' : v < 0 ? 'rx-down' : '');
+  });
+  cambio('corta-cambio', 'cambioCorta');
+  cambio('larga-cambio', 'cambioLarga');
+
+  dash.draw('lead-pick', (el) => {
+    const r = row();
+    const many = !!(r && r.nFechas > 1);
+    document.querySelectorAll('.rx-lead-first').forEach((n) => { n.hidden = many; });
+    document.querySelectorAll('.rx-lead-more').forEach((n) => { n.hidden = !many; });
+    const tz = 'America/Argentina/Buenos_Aires', now = new Date();
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const dia = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(now);
+    const habil = !['Sat', 'Sun'].includes(dia);
+    const atrasado = !!(r && r.fecha && habil && r.fecha < hoy);
+    document.querySelectorAll('.rx-aviso').forEach((n) => { n.hidden = !atrasado; });
+    el.textContent = '';
+  });
+
+  dash.draw('tbody', (tb) => {
+    const d = dash.data('ultima');
+    tb.replaceChildren();
+    if (d.status === 'error') {
+      const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 9; td.className = 'rx-fail'; td.textContent = 'No se pudo cargar la tabla.';
+      return;
+    }
+    if (d.status !== 'ok' || !d.data) return;
+    d.data.forEach((r) => {
+      const tr = tb.insertRow();
+      const cells = [r.contrato, F.fecha(r.vencimiento), F.num(r.precio, 1), String(r.dias), F.pct2(r.devaluacion), F.pct(r.tna), F.pct(r.tea), F.num(r.volumen, 0), F.num(r.interesAbierto, 0)];
+      cells.forEach((c) => { const td = tr.insertCell(); td.textContent = c; });
+      if (r.dias < 7) tr.classList.add('rx-muted');
+    });
+  });
+
+  // Series a comparar: última rueda, anterior, ~1 semana y ~1 mes atrás.
+  const series = () => {
+    const d = dash.data('curva');
+    if (d.status !== 'ok' || !d.data || !d.data.length) return [];
+    const fechas = [...new Set(d.data.map((r) => r.fecha))].sort();
+    const ult = fechas[fechas.length - 1];
+    const back = (days) => {
+      const t = Date.parse(ult + 'T00:00:00Z') - days * 86400000;
+      const c = fechas.filter((f) => Date.parse(f + 'T00:00:00Z') <= t);
+      return c[c.length - 1];
+    };
+    const picks = [[ult, 'Última rueda'], [fechas[fechas.length - 2], 'Rueda anterior'], [back(7), 'Hace ~1 semana'], [back(30), 'Hace ~1 mes']];
+    const seen = new Set(), out = [];
+    picks.forEach(([f, label]) => {
+      if (!f || seen.has(f)) return;
+      seen.add(f);
+      out.push({ fecha: f, label, pts: d.data.filter((r) => r.fecha === f && r.liquido && r.tna != null).sort((a, b) => a.dias - b.dias) });
+    });
+    return out;
+  };
+
+  dash.draw('legend', (el) => {
+    el.replaceChildren();
+    series().forEach((s, i) => {
+      const sp = document.createElement('span');
+      const sw = document.createElement('i'); sw.style.background = dash.colors[i % dash.colors.length];
+      sp.append(sw, document.createTextNode(s.label + ' (' + F.fecha(s.fecha) + ')'));
+      el.append(sp);
+    });
+    const fwd = dash.data('forwards');
+    if (fwd.status === 'ok' && Array.isArray(fwd.data) && fwd.data.length) {
+      const sp = document.createElement('span');
+      const sw = document.createElement('i'); sw.style.background = window.rxFwdColor();
+      sp.append(sw, document.createTextNode('Forward entre vencimientos (última rueda)'));
+      el.append(sp);
+    }
+    const cv = dash.data('curva');
+    if (cv.status === 'ok' && Array.isArray(cv.data) && cv.data.some((r) => r.interesAbierto != null)) {
+      const sp = document.createElement('span');
+      const sw = document.createElement('i'); sw.style.background = 'var(--cds-chart-muted)'; sw.style.height = '10px'; sw.style.opacity = '0.55';
+      sp.append(sw, document.createTextNode('Interés abierto, contratos (barras, eje derecho)'));
+      el.append(sp);
+    }
+  });
+
+  dash.draw('chart', (el) => {
+    el.replaceChildren();
+    const d = dash.data('curva');
+    if (d.status === 'error') { const p = document.createElement('p'); p.className = 'rx-fail'; p.textContent = 'No se pudo cargar la curva.'; el.append(p); return; }
+    const ss = series();
+    if (!ss.length) { el.textContent = '—'; return; }
+    const all = ss.flatMap((s) => s.pts);
+    const W = Math.max(el.clientWidth, 280), H = 340;
+    const venc = new Map(all.map((p) => [p.contrato, p.vencimiento]));
+    const cats = [...venc.keys()].sort((a, b) => venc.get(a).localeCompare(venc.get(b)));
+    const rot = (W - 68) / cats.length < 52;
+    const m = { t: 30, r: 56, b: rot ? 62 : 36, l: 52 };
+    const x = d3.scalePoint().domain(cats).range([m.l, W - m.r]).padding(0.4);
+    const corto = (c) => c.replace('DLR/', '');
+    const fwd = dash.data('forwards');
+    const fw = fwd.status === 'ok' && Array.isArray(fwd.data) ? fwd.data.filter((f) => f.tnaForward != null && cats.includes(f.contrato)) : [];
+    const ys = all.map((p) => p.tna).concat(fw.map((f) => f.tnaForward));
+    const y = d3.scaleLinear().domain([Math.min(0, d3.min(ys)), d3.max(ys) * 1.1]).nice().range([H - m.b, m.t]);
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+      .attr('role', 'img').attr('aria-label', 'Tasa nominal anual implícita de cada contrato de dólar futuro, ordenados por vencimiento, para la última rueda y las de comparación');
+    const ticksY = 6;
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickFormat(corto).tickSizeOuter(0))
+      .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'))
+      .call((g) => { if (rot) g.selectAll('text').attr('text-anchor', 'end').attr('dx', '-0.5em').attr('dy', '0.3em').attr('transform', 'rotate(-45)'); });
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(ticksY).tickFormat((v) => (v * 100).toFixed(0) + '%').tickSize(-(W - m.l - m.r)))
+      .call((g) => g.select('.domain').remove())
+      .call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+    const line = d3.line().x((p) => x(p.contrato)).y((p) => y(p.tna));
+    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true; el.append(tip);
+    // Interés abierto de la última rueda, en barras sobre el eje derecho.
+    const oi = ss[0].pts.filter((p) => p.interesAbierto != null);
+    if (oi.length) {
+      const y2 = d3.scaleLinear().domain([0, d3.max(oi, (p) => p.interesAbierto) * 1.15]).nice().range([H - m.b, m.t]);
+      const fmtOi = (v) => v >= 1e6 ? (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M' : v >= 1e3 ? Math.round(v / 1e3) + ' mil' : String(v);
+      svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(ticksY).tickFormat(fmtOi).tickSizeOuter(0))
+        .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'))
+        .call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-axis)'));
+      const bw = Math.max(6, Math.min(28, x.step() * 0.5));
+      svg.append('g').selectAll('rect').data(oi).join('rect')
+        .attr('x', (p) => x(p.contrato) - bw / 2).attr('width', bw)
+        .attr('y', (p) => y2(p.interesAbierto)).attr('height', (p) => y2(0) - y2(p.interesAbierto))
+        .style('fill', 'var(--cds-chart-muted)').style('opacity', 0.55)
+        .on('pointerenter', (ev, p) => {
+          tip.textContent = `${p.contrato} · interés abierto ${p.interesAbierto.toLocaleString('es-AR')} contratos`;
+          tip.hidden = false;
+          const bx = el.getBoundingClientRect();
+          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
+          left = Math.min(left, bx.width - tip.offsetWidth - 4);
+          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; });
+    }
+    ss.slice().reverse().forEach((s) => {
+      const i = ss.indexOf(s), color = dash.colors[i % dash.colors.length];
+      svg.append('path').datum(s.pts).attr('d', line).attr('fill', 'none').style('stroke', color).attr('stroke-width', i === 0 ? 2.5 : 1.5).attr('stroke-dasharray', i === 0 ? null : '4 3');
+      svg.append('g').selectAll('circle').data(s.pts).join('circle')
+        .attr('cx', (p) => x(p.contrato)).attr('cy', (p) => y(p.tna)).attr('r', i === 0 ? 4 : 3).style('fill', color)
+        .on('pointerenter', (ev, p) => {
+          tip.textContent = `${p.contrato} · ${F.fecha(p.fecha)} · ${p.dias} días · TNA ${F.pct(p.tna)} · TEA ${F.pct(p.tea)} · $${F.num(p.precio, 1)}`;
+          tip.hidden = false;
+          const bx = el.getBoundingClientRect();
+          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
+          left = Math.min(left, bx.width - tip.offsetWidth - 4);
+          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; });
+      if (i === 0) {
+        // Etiquetas de la última rueda: tasa arriba del punto, precio abajo.
+        const every = cats.length > 1 && x.step() < 44 ? 2 : 1;
+        const lab = s.pts.filter((p, k) => k % every === 0);
+        svg.append('g').selectAll('text').data(lab).join('text')
+          .attr('x', (p) => x(p.contrato)).attr('y', (p) => y(p.tna) - 10).attr('text-anchor', 'middle')
+          .style('fill', 'var(--color-fg)').style('font-weight', 'var(--cds-font-weight-medium)')
+          .text((p) => F.pct(p.tna));
+        svg.append('g').selectAll('text').data(lab).join('text')
+          .attr('x', (p) => x(p.contrato)).attr('y', (p) => y(p.tna) + 18).attr('text-anchor', 'middle')
+          .text((p) => '$' + F.num(p.precio, 1));
+      }
+    });
+    // Curva forward entre vencimientos consecutivos (última rueda), en otro color.
+    if (fw.length) {
+      const fc = window.rxFwdColor();
+      svg.append('g').selectAll('rect').data(fw).join('rect')
+        .attr('x', (f) => x(f.contrato) - 4).attr('y', (f) => y(f.tnaForward) - 4).attr('width', 8).attr('height', 8)
+        .style('fill', fc)
+        .on('pointerenter', (ev, f) => {
+          tip.textContent = `Forward ${f.tramo} · ${f.dias} días · TNA ${F.pct(f.tnaForward)}`;
+          tip.hidden = false;
+          const bx = el.getBoundingClientRect();
+          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
+          left = Math.min(left, bx.width - tip.offsetWidth - 4);
+          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; });
+    }
+  });
+}
+</script>
+
+
+
+<footer class="rx-pie" id="rx-pie">
+  <div>Fuentes: precios de ajuste, volumen e interés abierto de <a href="https://www.matbarofex.com.ar/" rel="noopener">A3 Mercados (Matba Rofex)</a> · A3500 de la <a href="https://www.bcra.gob.ar/apis-banco-central/" rel="noopener">API de estadísticas del BCRA</a> · AL30, AL30C y AL30D (24 hs) de <a href="https://open.bymadata.com.ar/" rel="noopener">Open BYMA Data</a>.</div>
+  <div>Datos actualizados: <span id="rx-actualizado">—</span>. Se actualiza solo de lunes a viernes después del cierre.</div>
+  <div id="rx-errores" class="rx-err" hidden></div>
+</footer>
+</div>
+<script>
+fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((s) => {
+  const el = document.getElementById('rx-actualizado');
+  if (s.actualizado) el.textContent = new Date(s.actualizado).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }) + ' hs';
+  const caidas = Object.entries(s.fuentes || {}).filter(([, v]) => v === 'error').map(([k]) => ({ a3: 'A3', bcra: 'BCRA', byma: 'BYMA' }[k] || k));
+  if (caidas.length) {
+    const e = document.getElementById('rx-errores');
+    e.textContent = 'En la última actualización no respondió: ' + caidas.join(', ') + '. Se muestran los últimos datos disponibles.';
+    e.hidden = false;
+  }
+}).catch(() => {});
+dash._boot();
+</script>
+</body>
+</html>
