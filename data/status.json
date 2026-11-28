@@ -1,10 +1,1 @@
-{
- "actualizado": "2026-11-28T18:00:00Z",
- "ultimaRueda": "2026-11-27",
- "fuentes": {
-  "a3": "ok",
-  "bcra": "ok",
-  "byma": "ok"
- },
- "mensajes": []
-}
+{"actualizado":"2026-11-28T19:52:42Z","ultimaRueda":"2026-11-27","fuentes":{"bcra":"ok","a3":"sin_datos","byma":"ok"},"mensajes":["A3: llegaron 1000 registros pero ninguno se pudo leer. Ejemplo: {\"dateTime\": \"2025-12-01T00:00:00.000Z\", \"symbol\": \"DLR122025\", \"settlement\": 1475.0, \"high\": 1478.0, \"low\": 1472.0, \"open\": 1478.0, \"close\": 1475.0, \"openInterest\": 2357981.0, \"openInterestChange\": -11302.0, \"change\": -4.5, \"changePercent\": -0.304157, \"volume\": 376166, \"tradeCount\": 1262, \"impliedRate\": 22.5103, \"previousClose\": 1479.5, \"unitsOpenInterest\": null, \"unitsOpenInterestChange\": null, ","A3: todavía no publicó los precios de ajuste de hoy (o hoy no hubo rueda)."]}
