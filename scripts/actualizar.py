@@ -23,7 +23,8 @@ import urllib3
 
 TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 DATA = Path(__file__).resolve().parent.parent / "data"
-DESDE = "2025-12-01"
+DESDE = "2025-12-01"          # futuros (A3)
+DESDE_SERIES = "2024-12-01"   # A3500 y AL30: un año más, para la ventana móvil de 12 meses
 UA = {"User-Agent": "Mozilla/5.0 (curva-rofex; +https://github.com)", "Accept": "application/json"}
 
 mensajes = []
@@ -76,7 +77,7 @@ def cierre_mensual(serie, hoy_iso):
 
 def bcra_a3500(hoy_iso):
     url = "https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5"
-    params = {"desde": DESDE, "hasta": hoy_iso, "limit": 3000}
+    params = {"desde": DESDE_SERIES, "hasta": hoy_iso, "limit": 3000}
     try:
         r = pedir("GET", url, params=params)
     except Exception:
@@ -158,7 +159,7 @@ BYMA = "https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free"
 
 
 def byma_historia(simbolo, hoy):
-    desde = int(dt.datetime(2025, 12, 1, tzinfo=TZ).timestamp())
+    desde = int(dt.datetime(2024, 12, 1, tzinfo=TZ).timestamp())
     hasta = int((dt.datetime.combine(hoy, dt.time(23, 59), TZ)).timestamp())
     urllib3.disable_warnings()  # el certificado de BYMA suele venir con la cadena incompleta
     r = pedir("GET", f"{BYMA}/chart/historical-series/history",
@@ -206,7 +207,7 @@ def main():
     try:
         serie_bcra = bcra_a3500(hoy_iso)
         a3500 = [{"fecha": f, "a3500": round(v, 4)} for f, v in cierre_mensual(serie_bcra, hoy_iso)]
-        guardar("a3500_diario", [{"fecha": f, "a3500": round(v, 4)} for f, v in serie_bcra if f >= "2025-12-01"])
+        guardar("a3500_diario", [{"fecha": f, "a3500": round(v, 4)} for f, v in serie_bcra if f >= DESDE_SERIES])
         estado["bcra"] = "ok"
         print(f"BCRA: último A3500 {serie_bcra[-1]}")
     except Exception as e:
@@ -268,7 +269,7 @@ def main():
         if nuevo:
             ccl = nuevo
             guardar("ccl_diario", [{"fecha": f, "al30": p, "al30c": c, "al30d": d}
-                                   for f, (p, c, d) in serie if f >= "2025-12-01"])
+                                   for f, (p, c, d) in serie if f >= DESDE_SERIES])
         estado["byma"] = "ok"
     except Exception as e:
         log(f"BYMA (histórico): {e}. Pruebo con el panel del día.")
