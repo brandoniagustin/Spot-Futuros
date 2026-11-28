@@ -1,0 +1,43 @@
+name: Actualizar datos
+
+on:
+  schedule:
+    # GitHub usa hora UTC. Argentina = UTC-3.
+    - cron: "15 20 * * 1-5"   # 17:15 en Buenos Aires
+    - cron: "15 22 * * 1-5"   # 19:15, por si A3 o el BCRA publicaron tarde
+    - cron: "15 1 * * 2-6"    # 22:15, último intento del día
+  workflow_dispatch: {}        # botón "Run workflow" para correrlo a mano
+
+permissions:
+  contents: write
+
+concurrency:
+  group: actualizar
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests
+
+      - name: Bajar datos
+        run: python scripts/actualizar.py ${{ github.event_name == 'workflow_dispatch' && '--forzar' || '' }}
+
+      - name: Guardar cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Sin cambios."
+          else
+            git commit -m "Datos $(TZ=America/Argentina/Buenos_Aires date +%F\ %H:%M)"
+            git push
+          fi
