@@ -1032,7 +1032,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   // Variables que se pueden prender y apagar en la curva.
   const VARS = [
     { k: 'tna', label: 'TNA', tipo: 'linea', color: () => dash.colors[0], on: true },
-    { k: 'devaluacion', label: 'Devaluación implícita', tipo: 'linea', color: () => dash.colors[5], on: false, dash: '2 3' },
+    { k: 'devaluacion', label: 'Devaluación implícita', tipo: 'linea', color: () => dash.colors[3], on: false, dash: '2 3' },
     { k: 'fwd', label: 'Forward entre vencimientos', tipo: 'punto', color: () => window.rxFwdColor(), on: true },
     { k: 'interesAbierto', label: 'Interés abierto (barras, eje derecho)', tipo: 'barra', color: () => 'var(--cds-chart-muted)', on: true },
     { k: 'volumen', label: 'Volumen (barras, eje derecho)', tipo: 'barra', color: () => dash.colors[1], on: false }
@@ -1263,7 +1263,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const p1 = panel(narrow ? 200 : 230, [ext[0] * 0.98, ext[1] * 1.01], (v) => '$' + v.toLocaleString('es-AR'), 5);
     linea(p1, 'spot', cSpot, 2, '5 4'); linea(p1, 'precio', cFut, 2.5);
     // 2) TNA implícita
-    const cDev = dash.colors[5];
+    const cDev = dash.colors[3];
     titulo('TNA y devaluación implícita', [['TNA', cFut], ['Devaluación implícita', cDev]]);
     const tn = s.flatMap((r) => [r.tna, r.devaluacion]).filter((v) => v != null && isFinite(v));
     const p2 = panel(narrow ? 140 : 160, [Math.min(0, d3.min(tn)), d3.max(tn) * 1.1], (v) => (v * 100).toFixed(0) + '%', 4);
@@ -1280,23 +1280,33 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     p3.svg.insert('g', ':scope > line').selectAll('rect').data(s).join('rect')
       .attr('x', (r) => x(r.t)).attr('width', bw).attr('y', (r) => p3.y(r.volumen || 0)).attr('height', (r) => p3.y(0) - p3.y(r.volumen || 0))
       .style('fill', cVol).style('opacity', 0.6);
-    // Cursor compartido + tooltip
-    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true; el.append(tip);
+    // Cursor compartido: cada gráfico muestra su propia etiqueta con sus datos.
+    const textos = [
+      (r) => `${F.fecha(r.fecha)} · ajuste $${F.num(r.precio, 1)} · A3500 $${F.num(r.spot, 2)}`,
+      (r) => `${F.fecha(r.fecha)} · TNA ${F.pct(r.tna)} · devaluación ${F.pct2(r.devaluacion)} · ${r.dias} días`,
+      (r) => `${F.fecha(r.fecha)} · volumen ${(r.volumen || 0).toLocaleString('es-AR')} · interés abierto ${(r.interesAbierto || 0).toLocaleString('es-AR')}`
+    ];
+    panels.forEach((p) => { p.tip = document.createElement('div'); p.tip.className = 'rx-tip'; p.tip.hidden = true; el.append(p.tip); });
     const bis = d3.bisector((r) => r.t).center;
     const mover = (ev, p) => {
       const [mx2] = d3.pointer(ev, p.svg.node());
       const r = s[bis(s, x.invert(mx2 * (W / p.svg.node().getBoundingClientRect().width)))];
       const px = x(r.t);
-      panels.forEach((q) => { q.cross.style('display', null).attr('x1', px).attr('x2', px); q.dots.forEach(({ dot, k }) => { if (r[k] == null) dot.style('display', 'none'); else dot.style('display', null).attr('cx', px).attr('cy', q.y(r[k])); }); });
-      tip.textContent = `${F.fecha(r.fecha)} · ajuste $${F.num(r.precio, 1)} · A3500 $${F.num(r.spot, 2)} · TNA ${F.pct(r.tna)} · devaluación ${F.pct2(r.devaluacion)} · ${r.dias} días · vol. ${(r.volumen || 0).toLocaleString('es-AR')} · int. abierto ${(r.interesAbierto || 0).toLocaleString('es-AR')}`;
-      tip.hidden = false;
       const bx = el.getBoundingClientRect(), sx = px * bx.width / W;
-      tip.style.whiteSpace = narrow ? 'normal' : 'nowrap'; tip.style.maxWidth = (bx.width - 8) + 'px';
-      const tw = tip.offsetWidth;
-      tip.style.left = Math.max(0, Math.min(bx.width - tw, sx + 12 + tw > bx.width ? sx - tw - 12 : sx + 12)) + 'px';
-      tip.style.top = (panels[0].svg.node().getBoundingClientRect().top - bx.top + 2) + 'px';
+      panels.forEach((q, qi) => {
+        q.cross.style('display', null).attr('x1', px).attr('x2', px);
+        q.dots.forEach(({ dot, k }) => { if (r[k] == null) dot.style('display', 'none'); else dot.style('display', null).attr('cx', px).attr('cy', q.y(r[k])); });
+        q.tip.textContent = textos[qi](r); q.tip.hidden = false;
+      });
+      // Las tres etiquetas van del mismo lado del cursor.
+      const maxW = d3.max(panels, (q) => q.tip.offsetWidth), izq = sx + 12 + maxW > bx.width;
+      panels.forEach((q) => {
+        const tw = q.tip.offsetWidth;
+        q.tip.style.left = Math.max(0, Math.min(bx.width - tw, izq ? sx - tw - 12 : sx + 12)) + 'px';
+        q.tip.style.top = (q.svg.node().getBoundingClientRect().top - bx.top + 2) + 'px';
+      });
     };
-    const salir = () => { tip.hidden = true; panels.forEach((q) => { q.cross.style('display', 'none'); q.dots.forEach(({ dot }) => dot.style('display', 'none')); }); };
+    const salir = () => panels.forEach((q) => { q.tip.hidden = true; q.cross.style('display', 'none'); q.dots.forEach(({ dot }) => dot.style('display', 'none')); });
     panels.forEach((p) => p.svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', W - m.l - m.r).attr('height', p.H).style('fill', 'transparent')
       .on('pointermove', (ev) => mover(ev, p)).on('pointerleave', salir));
   });
