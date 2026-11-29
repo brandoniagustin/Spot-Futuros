@@ -71,7 +71,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 <script>
 /* Mini motor de datos: carga los JSON de /data y redibuja la página. */
 (function () {
-  const files = { historico: 'data/historico.json', a3500: 'data/a3500.json', ccl: 'data/ccl.json' };
+  const files = { historico: 'data/historico.json', a3500: 'data/a3500.json', ccl: 'data/ccl.json', volumen: 'data/volumen_a3.json' };
   const diarios = { a3500: 'data/a3500_diario.json', ccl: 'data/ccl_diario.json' };
   const raw = {}, diario = {};
   let corte = null; // fecha de corte elegida (YYYY-MM-DD) o null = última rueda
@@ -188,7 +188,17 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-lead { margin: var(--cds-gap-xs) 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-body); max-width: 70ch; }
 .rx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
 .rx-cards .rx-card { text-align: center; padding: 14px 16px; border-radius: 10px; }
-.rx-cards .rx-label { display: inline-flex; align-items: center; gap: 6px; }
+.rx-cards .rx-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-fg); }
+.rx-sube { color: var(--color-ok); }
+.rx-seg-h { display: flex; align-items: center; gap: 18px; text-align: center; margin-top: 14px; }
+.rx-seg-h::before, .rx-seg-h::after { content: ""; flex: 1; height: 2px; background: var(--color-fg); }
+.rx-seg-h > div { flex: none; max-width: 70%; }
+.rx-seg-h h2 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 28px; margin: 0; text-transform: uppercase; letter-spacing: 0.06em; }
+.rx-seg-h span { display: block; margin-top: 2px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+@media (max-width: 560px) { .rx-seg-h { gap: 10px; } .rx-seg-h h2 { font-size: 22px; } }
+.rx-vol-h { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 10px; text-align: center; }
+.rx-vol-h small { display: block; font-size: var(--cds-font-size-caption); font-weight: 400; color: var(--color-fg-muted); margin-top: 2px; }
+.rx-baja { color: var(--color-bad); }
 .rx-cards .rx-label i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; flex: none; }
 .rx-cards .rx-big { font-size: 28px; margin: 4px 0; }
 .rx-cards .rx-sub { font-variant-numeric: tabular-nums; }
@@ -248,6 +258,28 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <span id="rx-fecha-msg"></span>
   </div>
 
+  <div class="rx-seg-h" id="seg-spot"><div><h2>Mercado spot</h2><span>Volumen operado, dólar oficial, CCL y MEP</span></div></div>
+  <section id="rx-vol">
+    <h2 class="rx-vol-h">Volumen operado en A3 · mercado de cambios<small>Segmento mayorista, todos los plazos de liquidación, en millones de USD</small></h2>
+    <div class="rx-cards">
+      <div class="rx-card" id="card-vol-transf">
+        <div class="rx-label">Dólar transferencia (UST$T)</div>
+        <div class="rx-big" data-draw="vol-transf" data-source="volhoy" data-field="transferencia" data-row="0">—</div>
+        <div class="rx-sub" data-draw="vol-transf-delta" data-source="volhoy" data-field="varTransferencia" data-row="0">&nbsp;</div>
+      </div>
+      <div class="rx-card" id="card-vol-mep">
+        <div class="rx-label">Dólar MEP (USMEP)</div>
+        <div class="rx-big" data-draw="vol-mep" data-source="volhoy" data-field="mep" data-row="0">—</div>
+        <div class="rx-sub" data-draw="vol-mep-delta" data-source="volhoy" data-field="varMep" data-row="0">&nbsp;</div>
+      </div>
+      <div class="rx-card" id="card-vol-total">
+        <div class="rx-label">Total</div>
+        <div class="rx-big" data-draw="vol-total" data-source="volhoy" data-field="total" data-row="0">—</div>
+        <div class="rx-sub" data-draw="vol-total-delta" data-source="volhoy" data-field="varTotal" data-row="0">&nbsp;</div>
+      </div>
+    </div>
+  </section>
+
   <section class="rx-cards" id="rx-cards">
     <div class="rx-card" id="card-spot">
       <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar de referencia A3500 (BCRA)</div>
@@ -274,6 +306,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <div class="rx-spark" data-draw="mes-chart" data-source="a3500 cclmes mepmes brecha canje"></div>
   </section>
 
+  <div class="rx-seg-h" id="seg-futuros"><div><h2>Mercado de futuros</h2><span>Dólar futuro en A3 (Matba Rofex): tasas implícitas, pases y contratos</span></div></div>
   <section class="rx-card" id="rx-curva">
     <h2 class="rx-h">Curva de tasas implícitas (TNA)</h2>
     <div class="rx-chart" data-draw="chart" data-source="curva forwards"></div>
@@ -295,9 +328,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
           <th data-field="vencimiento">Vencimiento</th>
           <th data-field="precio">Precio</th>
           <th data-field="dias">Días</th>
-          <th data-field="devaluacion">Devaluación implícita</th>
           <th data-field="tna">TNA</th>
           <th data-field="tea">TEA</th>
+          <th data-field="devaluacion">Devaluación implícita</th>
           <th data-field="volumen">Volumen (contratos)</th>
           <th data-field="interesAbierto">Interés abierto</th>
         </tr></thead>
@@ -519,17 +552,42 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       return [{ fecha: b.fecha, ccl: b.ccl, mep: b.mep, varCcl: a ? b.ccl / a.ccl - 1 : null, varMep: a ? b.mep / a.mep - 1 : null }];
     }
   });
+  window.rxYtd = (el, v) => {
+    el.classList.remove('rx-sube', 'rx-baja');
+    if (v == null || !isFinite(v)) { el.textContent = '—'; return; }
+    el.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v);
+    if (v > 0) el.classList.add('rx-sube'); else if (v < 0) el.classList.add('rx-baja');
+  };
   const delta = (el, fecha, v) => {
     el.replaceChildren();
     if (!fecha) { el.textContent = '\u00a0'; return; }
     el.append('Al ' + F.fecha(fecha));
     if (v != null && isFinite(v)) {
       const sp = document.createElement('span');
-      sp.textContent = (v > 0 ? '+' : '') + F.pct2(v);
-      if (v > 0) sp.className = 'rx-up'; else if (v < 0) sp.className = 'rx-down';
+      sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v);
+      if (v > 0) sp.className = 'rx-sube'; else if (v < 0) sp.className = 'rx-baja';
       el.append(' · ', sp, ' vs rueda anterior');
     }
   };
+  dash.calc('volhoy', {
+    title: 'Volumen operado en A3 del día',
+    description: 'Volumen del segmento mayorista de UST$T y USMEP (todos los plazos) y su variación contra la rueda anterior.',
+    inputs: ['volumen'],
+    fn: (volumen) => {
+      const s = volumen.map((r) => ({ fecha: r.fecha, t: Number(r.transferencia) || 0, m: Number(r.mep) || 0 })).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      if (!s.length) return [];
+      const b = s[s.length - 1], a = s.length > 1 ? s[s.length - 2] : null;
+      const v = (x, y) => (a && y > 0 ? x / y - 1 : null);
+      return [{ fecha: b.fecha, transferencia: b.t, mep: b.m, total: b.t + b.m,
+        varTransferencia: a ? v(b.t, a.t) : null, varMep: a ? v(b.m, a.m) : null, varTotal: a ? v(b.t + b.m, a.t + a.m) : null }];
+    }
+  });
+  const vh = () => { const d = dash.data('volhoy'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
+  const usdM = (v) => 'USD ' + Math.round(v / 1e6).toLocaleString('es-AR') + ' M';
+  [['transf', 'transferencia', 'varTransferencia'], ['mep', 'mep', 'varMep'], ['total', 'total', 'varTotal']].forEach(([n, k, kv]) => {
+    dash.draw('vol-' + n, (el) => { const r = vh(); el.textContent = r ? usdM(r[k]) : '—'; });
+    dash.draw('vol-' + n + '-delta', (el) => { const r = vh(); delta(el, r && r.fecha, r && r[kv]); });
+  });
   dash.draw('spot-delta', (el) => { const r = row(); delta(el, r && r.fecha, r && r.varSpotPct); });
   const dh = () => { const d = dash.data('dolarhoy'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
   dash.draw('ccl-delta', (el) => { const r = dh(); delta(el, r && r.fecha, r && r.varCcl); });
@@ -559,7 +617,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   a35text('a35-fini', (r) => F.fecha(r.fechaInicio));
   a35text('a35-fin', (r) => F.peso(r.fin));
   a35text('a35-ffin', (r) => F.fecha(r.fechaFin));
-  a35text('a35-var', (r) => (r.variacion > 0 ? '+' : '') + F.pct2(r.variacion));
+  dash.draw('a35-var', (el) => { const r = a35(); window.rxYtd(el, r && r.variacion); });
 
   // A3500 y CCL de cierre de cada mes, en un solo gráfico.
   dash.draw('mes-chart', (el) => {
@@ -784,13 +842,13 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   const ccltext = (name, get) => dash.draw(name, (el) => { const r = cclv(); el.textContent = r ? get(r) : '—'; });
   ccltext('ccl-ini', (r) => '$' + F.num(r.inicio, 2));
   ccltext('ccl-fin', (r) => '$' + F.num(r.fin, 2));
-  ccltext('ccl-var', (r) => (r.variacion > 0 ? '+' : '') + F.pct2(r.variacion));
+  dash.draw('ccl-var', (el) => { const r = cclv(); window.rxYtd(el, r && r.variacion); });
   ccltext('ccl-ffin', (r) => F.fecha(r.fechaFin));
   const mepv = () => { const d = dash.data('mepvar'); return (d.status === 'ok' && d.data && d.data[0]) || null; };
   const meptext = (name, get) => dash.draw(name, (el) => { const r = mepv(); el.textContent = r ? get(r) : '—'; });
   meptext('mep-ini', (r) => '$' + F.num(r.inicio, 2));
   meptext('mep-fin', (r) => '$' + F.num(r.fin, 2));
-  meptext('mep-var', (r) => (r.variacion > 0 ? '+' : '') + F.pct2(r.variacion));
+  dash.draw('mep-var', (el) => { const r = mepv(); window.rxYtd(el, r && r.variacion); });
   meptext('mep-ffin', (r) => F.fecha(r.fechaFin));
 
   const cambio = (name, key) => dash.draw(name, (el) => {
@@ -826,7 +884,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     if (d.status !== 'ok' || !d.data) return;
     d.data.forEach((r) => {
       const tr = tb.insertRow();
-      const cells = [r.contrato, F.fecha(r.vencimiento), F.num(r.precio, 1), String(r.dias), F.pct2(r.devaluacion), F.pct(r.tna), F.pct(r.tea), F.num(r.volumen, 0), F.num(r.interesAbierto, 0)];
+      const cells = [r.contrato, F.fecha(r.vencimiento), F.num(r.precio, 1), String(r.dias), F.pct(r.tna), F.pct(r.tea), F.pct2(r.devaluacion), F.num(r.volumen, 0), F.num(r.interesAbierto, 0)];
       cells.forEach((c) => { const td = tr.insertCell(); td.textContent = c; });
       if (r.dias < 7) tr.classList.add('rx-muted');
     });
