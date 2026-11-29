@@ -45,11 +45,11 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-fecha .rx-pasado { color: var(--color-warn); font-weight: 600; }
 .rx-pie { margin-top: var(--cds-gap-lg); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-align: center; line-height: 1.6; }
 .rx-pie a { color: inherit; }
-.rx-autor { max-width: 70ch; margin: 0 auto 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border-line); font-size: var(--cds-font-size-body); color: var(--color-fg); line-height: 1.5; }
+.rx-autor { max-width: none; text-align: center; margin: 0 auto 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-border-line); font-size: 13px; color: var(--color-fg); line-height: 1.5; }
 .rx-card:has(> .rx-firma) { position: relative; padding-bottom: 30px; }
 .rx-firma { position: absolute; right: 16px; bottom: 9px; font-size: 11px; color: var(--color-fg-muted); letter-spacing: .02em; pointer-events: none; }
 .rx-autor b { font-weight: var(--cds-font-weight-medium); }
-.rx-aclara { display: block; margin-top: 6px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-style: italic; }
+.rx-aclara { display: block; margin-bottom: 6px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-style: italic; }
 .rx-pie .rx-err { color: var(--color-bad); }
 @media (max-width: 560px) {
   #dash-root { padding: 16px 12px 32px; }
@@ -1372,7 +1372,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 
 
 <footer class="rx-pie" id="rx-pie">
-  <div class="rx-autor">Informe elaborado por <b>Agustín Brandoni</b>, Contador Público, Magíster en Finanzas e idóneo en mercado de capitales, en base a información pública del BCRA, A3 Mercados y BYMA.<span class="rx-aclara">La información es de carácter informativo y no constituye una recomendación de inversión.</span></div>
+  <div class="rx-autor"><span class="rx-aclara">La información es de carácter informativo y no constituye una recomendación de inversión.</span>Informe elaborado por <b>Agustín Brandoni</b>, Contador Público, Magíster en Finanzas e idóneo en mercado de capitales, en base a información pública del BCRA, A3 Mercados y BYMA.</div>
   <div>Fuentes: precios de ajuste, volumen e interés abierto de <a href="https://www.matbarofex.com.ar/" rel="noopener">A3 Mercados (Matba Rofex)</a> · A3500 de la <a href="https://www.bcra.gob.ar/apis-banco-central/" rel="noopener">API de estadísticas del BCRA</a> · AL30, AL30C y AL30D (24 hs) de <a href="https://open.bymadata.com.ar/" rel="noopener">Open BYMA Data</a>.</div>
   <div>Datos actualizados: <span id="rx-actualizado">—</span>. Se actualiza solo de lunes a viernes después del cierre.</div>
   <div id="rx-errores" class="rx-err" hidden></div>
