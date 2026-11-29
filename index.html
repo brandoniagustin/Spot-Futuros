@@ -1178,7 +1178,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   document.querySelectorAll('.rx-ctr-rango button').forEach((b) => b.addEventListener('click', () => {
     rango = b.dataset.r;
     document.querySelectorAll('.rx-ctr-rango button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
-    dash.draw('ctr-charts');
+    dash.draw('ctr-stats'); dash.draw('ctr-charts');
   }));
 
   dash.draw('ctr-stats', (el) => {
@@ -1202,7 +1202,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     el.replaceChildren();
     const s = datos().filter((r) => r.contrato === elegido).sort((a, b) => a.fecha.localeCompare(b.fecha));
     if (!s.length) { el.textContent = '—'; return; }
-    const u = s[s.length - 1], p0 = s[0];
+    const sr = serie(), u = s[s.length - 1], p0 = sr.length ? sr[0] : s[0];
     const varP = u.precio / p0.precio - 1;
     const stat = (k, v2, sub, cls) => {
       const d = document.createElement('div'); d.className = 'rx-ctr-stat';
@@ -1220,7 +1220,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const vv = document.createElement('span'); vv.textContent = (varP > 0 ? '▲ +' : varP < 0 ? '▼ ' : '') + F.pct2(varP);
     vv.className = varP > 0 ? 'rx-sube' : varP < 0 ? 'rx-baja' : '';
     sp.append(vv, ' desde el ' + F.fecha(p0.fecha));
-    stat('Variación del precio', '$' + F.num(p0.precio, 1) + ' → $' + F.num(u.precio, 1), sp);
+    stat('Variación del precio · ' + (rango === 'TODO' ? 'todo el histórico' : rango === '1M' ? 'último mes' : 'últimos 3 meses'), '$' + F.num(p0.precio, 1) + ' → $' + F.num(u.precio, 1), sp);
   });
 
   dash.draw('ctr-charts', (el) => {
