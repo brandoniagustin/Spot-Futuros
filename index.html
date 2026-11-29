@@ -371,7 +371,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </section>
 
   <section class="rx-card" id="rx-tabla">
-    <h2 class="rx-h">Contratos de la última rueda</h2>
+    <h2 class="rx-h">Cierre mercado al <span data-draw="tabla-fecha" data-source="resumen" data-field="fecha" data-row="0">—</span></h2>
     <div class="rx-tablewrap">
       <table class="rx-table" data-source="ultima" data-row-key="contrato">
         <thead><tr>
@@ -393,7 +393,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </section>
 
   <section class="rx-card" id="rx-curva">
-    <h2 class="rx-h">Curva de tasas implícitas</h2>
+    <h2 class="rx-h" id="rx-curva-titulo">Curva de tasas implícitas</h2>
     <div class="rx-chart" data-draw="chart" data-source="curva forwards"></div>
     <div class="rx-legend" data-draw="legend"></div>
   </section>
@@ -696,6 +696,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   dash.draw('ccl-delta', (el) => { const r = dh(); delta(el, r && r.fecha, r && r.varCcl); });
   dash.draw('mep-delta', (el) => { const r = dh(); delta(el, r && r.fecha, r && r.varMep); });
   text('fecha', (r) => F.fecha(r.fecha));
+  text('tabla-fecha', (r) => F.fecha(r.fecha));
   text('spot', (r) => F.peso(r.spot));
   text('tna-corta', (r) => F.pct(r.tnaCorta));
   text('tna-larga', (r) => F.pct(r.tnaLarga));
@@ -1039,9 +1040,19 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     { k: 'volumen', label: 'Volumen (barras, eje derecho)', tipo: 'barra', color: () => dash.colors[1], on: false }
   ];
   const activas = new Set(VARS.filter((v) => v.on).map((v) => v.k));
+  // Título del gráfico según las variables encendidas.
+  const NOMBRES = { tna: 'TNA', devaluacion: 'devaluación implícita', fwd: 'tasas forward', interesAbierto: 'interés abierto', volumen: 'volumen' };
+  const unir = (xs) => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + (/^[ií]|^hi/i.test(xs[xs.length - 1]) ? ' e ' : ' y ') + xs[xs.length - 1];
+  const tituloCurva = () => {
+    const t = document.getElementById('rx-curva-titulo'); if (!t) return;
+    const xs = VARS.filter((v) => activas.has(v.k)).map((v) => NOMBRES[v.k]);
+    const ss = series(), fecha = ss.length ? ' al ' + F.fecha(ss[0].fecha) : '';
+    t.textContent = 'Curva de dólar futuro' + fecha + (xs.length ? ': ' + unir(xs) : '');
+  };
 
   dash.draw('chart', (el) => {
     el.replaceChildren();
+    tituloCurva();
     const d = dash.data('curva');
     if (d.status === 'error') { const p = document.createElement('p'); p.className = 'rx-fail'; p.textContent = 'No se pudo cargar la curva.'; el.append(p); return; }
     const ss = series();
