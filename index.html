@@ -190,6 +190,19 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-cards .rx-card { text-align: center; padding: 14px 16px; border-radius: 10px; }
 .rx-cards .rx-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-fg); }
 .rx-sube { color: var(--color-ok); }
+.rx-top { position: sticky; top: 0; z-index: 20; background: var(--color-bg); margin: -24px -16px 0; padding: 16px 16px 12px; border-bottom: 1px solid transparent; transition: padding .2s, box-shadow .2s; }
+.rx-top.rx-top--fijo { padding: 8px 16px 8px; border-bottom-color: var(--color-border-line); box-shadow: 0 4px 12px rgba(0,0,0,.06); }
+.rx-top .rx-title { transition: font-size .2s; }
+.rx-top.rx-top--fijo .rx-title { font-size: 20px; }
+.rx-top.rx-top--fijo .rx-lead { display: none; }
+.rx-top.rx-top--fijo .rx-fecha { margin-top: 4px; }
+@media (max-width: 560px) {
+  .rx-top { margin: -16px -12px 0; padding: 12px 12px 10px; }
+  .rx-top.rx-top--fijo { padding: 6px 12px; }
+  .rx-top.rx-top--fijo .rx-title { font-size: 15px !important; }
+  .rx-top.rx-top--fijo .rx-flag { display: none; }
+  .rx-top.rx-top--fijo .rx-fecha label { display: none; }
+}
 .rx-seg-h { display: flex; align-items: center; gap: 18px; text-align: center; margin-top: 14px; }
 .rx-seg-h::before, .rx-seg-h::after { content: ""; flex: 1; height: 2px; background: var(--color-fg); }
 .rx-seg-h > div { flex: none; max-width: 70%; }
@@ -246,6 +259,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 </style>
 
 <div class="rx">
+  <div class="rx-top" id="rx-top">
   <header id="rx-header">
     <h1 class="rx-title"><svg class="rx-flag" viewBox="0 0 18 12" role="img" aria-label="Bandera argentina"><rect width="18" height="12" fill="#74ACDF"></rect><rect y="4" width="18" height="4" fill="#FFFFFF"></rect><circle cx="9" cy="6" r="1.4" fill="#F6B40E"></circle></svg>Mercado Cambiario Argentino - Curva de dólar futuro — Matba Rofex (A3)</h1>
     <p class="rx-lead"><span data-draw="lead-pick"></span><span class="rx-lead-a">Al cierre del <b data-draw="fecha" data-source="resumen" data-field="fecha" data-row="0" class="dash-skeleton">—</b>. </span><span class="rx-lead-more" hidden="">Contra la rueda anterior (<b data-draw="fecha-prev" data-source="resumen" data-field="fechaPrev" data-row="0">—</b>), la tasa del primer vencimiento líquido se movió <b data-draw="cambio-corta" data-source="resumen" data-field="cambioCorta" data-row="0">—</b> pb.</span></p>
@@ -256,6 +270,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <input type="date" id="rx-fecha-in" disabled>
     <button type="button" id="rx-fecha-ult" disabled>Última rueda</button>
     <span id="rx-fecha-msg"></span>
+  </div>
   </div>
 
   <div class="rx-seg-h" id="seg-spot"><div><h2>Mercado spot</h2><span>Volumen operado, dólar oficial, CCL y MEP</span></div></div>
@@ -280,7 +295,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     </div>
   </section>
 
-  <section class="rx-cards" id="rx-cards">
+  <section id="rx-precios">
+    <h2 class="rx-vol-h">Precios de cierre del dólar<small>A3500 del BCRA, y CCL y MEP implícitos en el AL30 (BYMA, 24 hs)</small></h2>
+    <div class="rx-cards" id="rx-cards">
     <div class="rx-card" id="card-spot">
       <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar de referencia A3500 (BCRA)</div>
       <div class="rx-big" data-draw="spot-big" data-source="resumen" data-field="spot" data-row="0">—</div>
@@ -299,6 +316,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       <div class="rx-sub" data-draw="mep-delta" data-source="dolarhoy" data-field="varMep" data-row="0">&nbsp;</div>
       <div class="rx-sub">YTD: <b data-draw="mep-var" data-source="mepvar" data-field="variacion" data-row="0">—</b></div>
     </div>
+    </div>
   </section>
 
   <section class="rx-card" id="rx-a3500-ccl">
@@ -307,16 +325,25 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </section>
 
   <div class="rx-seg-h" id="seg-futuros"><div><h2>Mercado de futuros</h2><span>Dólar futuro en A3 (Matba Rofex): tasas implícitas, pases y contratos</span></div></div>
-  <section class="rx-card" id="rx-curva">
-    <h2 class="rx-h">Curva de tasas implícitas (TNA)</h2>
-    <div class="rx-chart" data-draw="chart" data-source="curva forwards"></div>
-    <div class="rx-legend" data-draw="legend"></div>
-  </section>
-
-  <section class="rx-card" id="rx-heat">
-    <h2 class="rx-h">Precios de futuros, Pases y tasas forward entre todos los vencimientos</h2>
-    <div class="rx-heat" data-draw="heat" data-source="matriz"></div>
-    <p class="rx-scroll-hint">Deslizá hacia el costado para ver todo →</p>
+  <section id="rx-futres">
+    <h2 class="rx-vol-h">Resumen de la rueda<small>Dólar de referencia y totales de todos los contratos de dólar futuro</small></h2>
+    <div class="rx-cards">
+      <div class="rx-card" id="card-fut-spot">
+        <div class="rx-label">Precio spot (A3500)</div>
+        <div class="rx-big" data-draw="fut-spot" data-source="resumen" data-field="spot" data-row="0">—</div>
+        <div class="rx-sub" data-draw="fut-spot-delta" data-source="resumen" data-field="varSpotPct" data-row="0">&nbsp;</div>
+      </div>
+      <div class="rx-card" id="card-fut-vol">
+        <div class="rx-label">Volumen total operado</div>
+        <div class="rx-big" data-draw="fut-vol" data-source="futtot" data-field="volumen" data-row="0">—</div>
+        <div class="rx-sub" data-draw="fut-vol-delta" data-source="futtot" data-field="varVolumen" data-row="0">&nbsp;</div>
+      </div>
+      <div class="rx-card" id="card-fut-oi">
+        <div class="rx-label">Interés abierto total</div>
+        <div class="rx-big" data-draw="fut-oi" data-source="futtot" data-field="interesAbierto" data-row="0">—</div>
+        <div class="rx-sub" data-draw="fut-oi-delta" data-source="futtot" data-field="varInteresAbierto" data-row="0">&nbsp;</div>
+      </div>
+    </div>
   </section>
 
   <section class="rx-card" id="rx-tabla">
@@ -340,6 +367,19 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <p class="rx-scroll-hint">Deslizá hacia el costado para ver todo →</p>
     <p class="rx-note">Devaluación implícita = precio del futuro / spot − 1. TNA = devaluación × 365 / días. TEA = (1 + devaluación)^(365 / días) − 1. Los tramos más largos suelen tener poco volumen y sus precios pueden saltar.</p>
   </section>
+
+  <section class="rx-card" id="rx-curva">
+    <h2 class="rx-h">Curva de tasas implícitas (TNA)</h2>
+    <div class="rx-chart" data-draw="chart" data-source="curva forwards"></div>
+    <div class="rx-legend" data-draw="legend"></div>
+  </section>
+
+  <section class="rx-card" id="rx-heat">
+    <h2 class="rx-h">Precios de futuros, Pases y tasas forward entre todos los vencimientos</h2>
+    <div class="rx-heat" data-draw="heat" data-source="matriz"></div>
+    <p class="rx-scroll-hint">Deslizá hacia el costado para ver todo →</p>
+  </section>
+
 </div>
 
 <script>
@@ -588,6 +628,27 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     dash.draw('vol-' + n, (el) => { const r = vh(); el.textContent = r ? usdM(r[k]) : '—'; });
     dash.draw('vol-' + n + '-delta', (el) => { const r = vh(); delta(el, r && r.fecha, r && r[kv]); });
   });
+  dash.calc('futtot', {
+    title: 'Totales de dólar futuro por rueda',
+    description: 'Suma del volumen operado y del interés abierto de todos los contratos DLR en la rueda y en la anterior.',
+    inputs: ['historico'],
+    fn: (historico) => {
+      const por = d3.rollups(historico, (v) => ({ vol: d3.sum(v, (r) => Number(r.volumen) || 0), oi: d3.sum(v, (r) => Number(r.interesAbierto) || 0) }), (r) => r.fecha)
+        .sort((a, b) => a[0].localeCompare(b[0]));
+      if (!por.length) return [];
+      const [fb, b] = por[por.length - 1], a = por.length > 1 ? por[por.length - 2][1] : null;
+      return [{ fecha: fb, volumen: b.vol, interesAbierto: b.oi,
+        varVolumen: a && a.vol ? b.vol / a.vol - 1 : null, varInteresAbierto: a && a.oi ? b.oi / a.oi - 1 : null }];
+    }
+  });
+  const ft = () => { const d = dash.data('futtot'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
+  const contratos = (v) => Math.round(v).toLocaleString('es-AR') + ' contratos';
+  dash.draw('fut-spot', (el) => { const r = row(); el.textContent = r ? F.peso(r.spot) : '—'; });
+  dash.draw('fut-spot-delta', (el) => { const r = row(); delta(el, r && r.fecha, r && r.varSpotPct); });
+  dash.draw('fut-vol', (el) => { const r = ft(); el.textContent = r ? contratos(r.volumen) : '—'; });
+  dash.draw('fut-vol-delta', (el) => { const r = ft(); delta(el, r && r.fecha, r && r.varVolumen); });
+  dash.draw('fut-oi', (el) => { const r = ft(); el.textContent = r ? contratos(r.interesAbierto) : '—'; });
+  dash.draw('fut-oi-delta', (el) => { const r = ft(); delta(el, r && r.fecha, r && r.varInteresAbierto); });
   dash.draw('spot-delta', (el) => { const r = row(); delta(el, r && r.fecha, r && r.varSpotPct); });
   const dh = () => { const d = dash.data('dolarhoy'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
   dash.draw('ccl-delta', (el) => { const r = dh(); delta(el, r && r.fecha, r && r.varCcl); });
@@ -1073,6 +1134,12 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
   btn.addEventListener('click', () => dash.setCorte(null));
   window.addEventListener('rx-ruedas', sync);
   window.addEventListener('rx-corte', () => { const m = msg.textContent; sync(); });
+})();
+(() => {
+  const top = document.getElementById('rx-top'); if (!top) return;
+  let fijo = false;
+  const chequear = () => { const f = window.scrollY > 60; if (f !== fijo) { fijo = f; top.classList.toggle('rx-top--fijo', f); } };
+  window.addEventListener('scroll', chequear, { passive: true }); chequear();
 })();
 dash._boot();
 </script>
