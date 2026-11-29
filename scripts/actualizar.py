@@ -153,6 +153,34 @@ def vencimiento(contrato, conocidos):
     return d.isoformat()
 
 
+# ---------------------------------------------------------------- A3 Market Data: volumen del mercado de cambios
+
+MAE_API = "https://api.marketdata.mae.com.ar/api/mercado/titulo/historicoforex"
+MAE_HDR = {"Origin": "https://marketdata.mae.com.ar", "Referer": "https://marketdata.mae.com.ar/forex/historico"}
+
+
+def a3_volumen_forex(desde, hasta):
+    """Volumen diario (USD) del segmento mayorista de UST$T y USMEP, todos los plazos: {fecha: {transferencia, mep}}."""
+    out = {}
+    d = dt.date.fromisoformat(desde)
+    fin = dt.date.fromisoformat(hasta)
+    while d <= fin:
+        h = min(fin, d + dt.timedelta(days=119))  # la API acepta hasta 180 días por consulta
+        q = json.dumps({"fechaDesde": d.isoformat(), "fechaHasta": h.isoformat(), "codigoSegmento": "NoValue"})
+        js = pedir("GET", MAE_API, params={"oTitulo": q}, headers=MAE_HDR).json()
+        if not isinstance(js, list):
+            raise RuntimeError(f"respuesta inesperada: {str(js)[:200]}")
+        for dia in js:
+            fecha = str(dia.get("fecha", ""))[:10]
+            det = dia.get("details") or []
+            suma = lambda t: sum(float(x.get("volumen") or 0) for x in det
+                                 if x.get("ticker") == t and x.get("segmento") == "Mayorista")
+            if fecha:
+                out[fecha] = {"fecha": fecha, "transferencia": round(suma("UST$T")), "mep": round(suma("USMEP"))}
+        d = h + dt.timedelta(days=1)
+    return out
+
+
 # ---------------------------------------------------------------- BYMA
 
 BYMA = "https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free"
@@ -288,6 +316,20 @@ def main():
         except Exception as e2:
             estado["byma"] = "error"
             log(f"BYMA (panel): {e2}")
+
+    # Volumen del mercado de cambios (A3 Market Data)
+    try:
+        volumen = leer("volumen_a3", [])
+        por_fecha = {r["fecha"]: r for r in volumen}
+        desde = DESDE if not por_fecha else (dt.date.fromisoformat(max(por_fecha)) - dt.timedelta(days=10)).isoformat()
+        nuevos = a3_volumen_forex(desde, hoy_iso)
+        por_fecha.update(nuevos)
+        guardar("volumen_a3", [por_fecha[f] for f in sorted(por_fecha)])
+        estado["volumen"] = "ok"
+        print(f"Volumen A3: {len(nuevos)} ruedas leídas, última {max(nuevos) if nuevos else '-'}")
+    except Exception as e:
+        estado["volumen"] = "error"
+        log(f"Volumen A3: {e}")
 
     # control de cordura CCL / MEP contra la fila anterior
     if len(ccl) >= 2:
