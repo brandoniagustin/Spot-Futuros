@@ -202,6 +202,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-ctr-stat .v { font-family: var(--font-anthropic-serif); font-size: 22px; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .rx-ctr-stat .s { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
 .rx-ctr-chart { position: relative; }
+.rx-ctr-vacio { text-align: center; color: var(--color-fg-muted); font-size: var(--cds-font-size-body); padding: 36px 12px; border: 1px dashed var(--color-border-line); border-radius: 8px; margin: 0; }
 .rx-ctr-chart svg { display: block; width: 100%; overflow: visible; }
 .rx-ctr-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
 .rx-ctr-t { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); color: var(--color-fg); margin: 10px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
@@ -1033,8 +1034,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   const VARS = [
     { k: 'tna', label: 'TNA', tipo: 'linea', color: () => dash.colors[0], on: true },
     { k: 'devaluacion', label: 'Devaluación implícita', tipo: 'linea', color: () => dash.colors[3], on: false, dash: '2 3' },
-    { k: 'fwd', label: 'Forward entre vencimientos', tipo: 'punto', color: () => window.rxFwdColor(), on: true },
-    { k: 'interesAbierto', label: 'Interés abierto (barras, eje derecho)', tipo: 'barra', color: () => 'var(--cds-chart-muted)', on: true },
+    { k: 'fwd', label: 'Forward entre vencimientos', tipo: 'punto', color: () => window.rxFwdColor(), on: false },
+    { k: 'interesAbierto', label: 'Interés abierto (barras, eje derecho)', tipo: 'barra', color: () => 'var(--cds-chart-muted)', on: false },
     { k: 'volumen', label: 'Volumen (barras, eje derecho)', tipo: 'barra', color: () => dash.colors[1], on: false }
   ];
   const activas = new Set(VARS.filter((v) => v.on).map((v) => v.k));
@@ -1189,17 +1190,14 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const hoy = all.reduce((mx, r) => (r.fecha > mx ? r.fecha : mx), '');
     const lista = [...info.values()].sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
     const vig = lista.filter((c) => c.vencimiento >= hoy), venc = lista.filter((c) => c.vencimiento < hoy).reverse();
-    if (!elegido || !info.has(elegido)) {
-      // Por defecto: el de mayor interés abierto en la fecha del informe (entre los líquidos).
-      const ref = dash.corte || hoy;
-      const delDia = all.filter((r) => r.fecha === all.filter((x) => x.fecha <= ref).reduce((mx, x) => (x.fecha > mx ? x.fecha : mx), ''));
-      const liq = delDia.filter((r) => r.liquido); const base = liq.length ? liq : delDia;
-      elegido = base.length ? base.reduce((a, b) => ((b.interesAbierto || 0) > (a.interesAbierto || 0) ? b : a)).contrato : (lista[0] && lista[0].contrato);
-    }
+    if (elegido && !info.has(elegido)) elegido = null;
     const grupo = (nombre, items) => { const g = document.createElement('optgroup'); g.label = nombre; items.forEach((c) => g.append(new Option(c.contrato.replace('DLR/', 'DLR ') + ' · vence ' + F.fecha(c.vencimiento), c.contrato))); return g; };
-    sel.replaceChildren(...[vig.length && grupo('Vigentes', vig), venc.length && grupo('Vencidos', venc)].filter(Boolean));
-    if (elegido) sel.value = elegido;
+    const ph = new Option('Elegí un contrato…', ''); ph.disabled = true;
+    sel.replaceChildren(ph, ...[vig.length && grupo('Vigentes', vig), venc.length && grupo('Vencidos', venc)].filter(Boolean));
+    sel.value = elegido || '';
     el.replaceChildren();
+    if (!elegido) { el.hidden = true; return; }
+    el.hidden = false;
     const s = datos().filter((r) => r.contrato === elegido).sort((a, b) => a.fecha.localeCompare(b.fecha));
     if (!s.length) { el.textContent = '—'; return; }
     const sr = serie(), u = s[s.length - 1], p0 = sr.length ? sr[0] : s[0];
@@ -1229,12 +1227,13 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     { k: 'tna', label: 'TNA', eje: '%', color: () => dash.colors[0], ancho: 2.5, on: true },
     { k: 'devaluacion', label: 'Devaluación implícita', eje: '%', color: () => dash.colors[3], ancho: 2, dash: '2 3', on: false },
     { k: 'volumen', label: 'Volumen (barras, eje derecho)', eje: 'n', color: () => dash.colors[1], on: false },
-    { k: 'interesAbierto', label: 'Interés abierto (barras, eje derecho)', eje: 'n', color: () => 'var(--cds-chart-muted)', on: true }
+    { k: 'interesAbierto', label: 'Interés abierto (barras, eje derecho)', eje: 'n', color: () => 'var(--cds-chart-muted)', on: false }
   ];
   const cAct = new Set(CVARS.filter((v) => v.on).map((v) => v.k));
 
   dash.draw('ctr-charts', (el) => {
     el.replaceChildren();
+    if (!elegido) { const p = document.createElement('p'); p.className = 'rx-ctr-vacio'; p.textContent = 'Elegí un contrato de la lista para ver su evolución: TNA, devaluación implícita, volumen e interés abierto, día por día.'; el.append(p); return; }
     const s = serie();
     const nota = (txt) => { const p = document.createElement('p'); p.className = 'rx-note'; p.style.textAlign = 'center'; p.textContent = txt; el.append(p); };
     if (s.length < 2) { nota(s.length ? 'Todavía hay un solo día de datos para este contrato.' : '—'); }
@@ -1243,8 +1242,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     if (s.length >= 2 && !act.length) nota('Elegí al menos una variable para graficar.');
     if (s.length >= 2 && act.length) {
       const W = Math.max(el.clientWidth, 280), narrow = W < 560;
-      const H = narrow ? 300 : 360, mt = 12, mb = 24;
-      const m = { l: narrow ? 44 : 52, r: barras.length ? (narrow ? 50 : 60) : (narrow ? 12 : 20) };
+      const H = narrow ? 300 : 340, mt = narrow ? 26 : 30, mb = 30;
+      const m = { l: narrow ? 40 : 52, r: barras.length ? (narrow ? 56 : 64) : (narrow ? 14 : 24) };
       const x = d3.scaleUtc().domain(d3.extent(s, (r) => r.t)).range([m.l, W - m.r]);
       const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
       const span = (x.domain()[1] - x.domain()[0]) / 864e5;
@@ -1283,7 +1282,26 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
         const ok = s.filter((r) => r[v.k] != null && isFinite(r[v.k]));
         svg.append('path').datum(ok).attr('fill', 'none').style('stroke', v.color()).attr('stroke-width', v.ancho).attr('stroke-dasharray', v.dash || null)
           .attr('stroke-linejoin', 'round').attr('d', d3.line().x((r) => x(r.t)).y((r) => yP(r[v.k])));
-        dots.push({ v, dot: svg.append('circle').attr('r', 4).style('fill', v.color()).style('stroke', 'var(--color-panel)').style('stroke-width', 2).style('display', 'none') });
+        dots.push({ v, dot: svg.append('circle').attr('r', 5).style('fill', v.color()).style('stroke', 'var(--color-panel)').style('stroke-width', 2).style('display', 'none') });
+      });
+      // Puntos y etiquetas como en la curva de tasas: uno cada tanto (según el ancho) y siempre el último.
+      const cada = Math.max(1, Math.ceil(s.length / Math.max(2, Math.floor((W - m.l - m.r) / (narrow ? 70 : 80)))));
+      const marcas = s.filter((r, i) => (s.length - 1 - i) % cada === 0);
+      const ocupado = new Map();
+      const colocar = (key, ...ops) => { const u = ocupado.get(key) || []; for (const yy of ops) if (yy > mt - 4 && yy < H - mb - 2 && u.every((z) => Math.abs(z - yy) >= 13)) { u.push(yy); ocupado.set(key, u); return yy; } return null; };
+      pcts.forEach((v, li) => {
+        const ok = marcas.filter((r) => r[v.k] != null && isFinite(r[v.k]));
+        svg.append('g').selectAll('circle').data(ok).join('circle').attr('cx', (r) => x(r.t)).attr('cy', (r) => yP(r[v.k])).attr('r', 4).style('fill', v.color());
+        const g = svg.append('g');
+        ok.forEach((r) => {
+          const py = yP(r[v.k]), yy = v.k === 'tna' ? colocar(r.fecha, py - 10, py + 18) : colocar(r.fecha, py + 18, py - 10);
+          if (yy == null) return;
+          const ultimo = r === s[s.length - 1];
+          g.append('text').attr('x', x(r.t) + (ultimo ? 4 : 0)).attr('y', yy).attr('text-anchor', ultimo ? 'end' : 'middle')
+            .style('fill', 'var(--color-fg)').style('font-weight', 'var(--cds-font-weight-medium)')
+            .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
+            .text((v.k === 'devaluacion' ? F.pct2 : F.pct)(r[v.k]));
+        });
       });
       // Etiqueta del mouse: siempre precio de ajuste y A3500, más las variables encendidas.
       const cross = svg.append('line').attr('y1', mt).attr('y2', H - mb).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
@@ -1317,7 +1335,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       b.addEventListener('click', () => { if (cAct.has(v.k)) cAct.delete(v.k); else cAct.add(v.k); dash.draw('ctr-charts'); });
       chips.append(b);
     });
-    const f = document.createElement('span'); f.className = 'rx-var-f'; f.textContent = 'Tocá cada variable para mostrarla u ocultarla. El precio de ajuste y el A3500 aparecen al pasar el mouse.';
+    const f = document.createElement('span'); f.className = 'rx-var-f'; f.textContent = (elegido ? elegido.replace('DLR/', 'DLR ') + ' · ' : '') + 'tocá cada variable para mostrarla u ocultarla · el precio de ajuste y el A3500 aparecen al pasar el mouse';
     chips.append(f);
     el.append(chips);
   });
