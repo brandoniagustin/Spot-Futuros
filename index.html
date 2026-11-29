@@ -90,6 +90,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       else rows = raw[k].filter((r) => !corte || r.fecha <= corte);
       src[k] = { status: 'ok', data: rows };
     }
+    if (raw.historico) src.historicoTodo = { status: 'ok', data: raw.historico };
     if (diario.ccl) src.ccld = { status: 'ok', data: diario.ccl.filter((r) => !corte || r.fecha <= corte) };
     else if (raw.ccl) src.ccld = { status: 'ok', data: raw.ccl.filter((r) => !corte || r.fecha <= corte) };
     for (const k in cache) delete cache[k];
@@ -413,15 +414,15 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
         <button type="button" data-r="TODO" aria-pressed="true">Todo</button>
       </div>
     </div>
-    <div class="rx-ctr-stats" data-draw="ctr-stats" data-source="curva"></div>
-    <div class="rx-ctr-chart" data-draw="ctr-charts" data-source="curva"></div>
+    <div class="rx-ctr-stats" data-draw="ctr-stats" data-source="curvaTodo"></div>
+    <div class="rx-ctr-chart" data-draw="ctr-charts" data-source="curvaTodo"></div>
   </section>
 
 </div>
 
 <script>
 {
-  dash.calc('curva', {
+  const curvaSpec = {
     title: 'Tasas implícitas por contrato',
     description: 'Días al vencimiento, devaluación implícita, TNA y TEA de cada contrato en cada rueda.',
     inputs: ['historico'],
@@ -436,7 +437,10 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       const num = (v) => v != null && v !== '' ? Number(v) : null;
       return { fecha: r.fecha, contrato: r.contrato, vencimiento: r.vencimiento, precio, spot, spotAnterior, interesAbierto, volumen: num(r.volumen), volSpotUsdM: num(r.volSpotUsdM), volFuturosUsdM: num(r.volFuturosUsdM), dias, devaluacion, tna, tea, liquido: dias >= 7 };
     })
-  });
+  };
+  dash.calc('curva', curvaSpec);
+  // La misma cuenta sobre todo el histórico, sin el corte de fecha (para el análisis por contrato).
+  dash.calc('curvaTodo', { ...curvaSpec, title: 'Tasas implícitas por contrato, todo el histórico', inputs: ['historicoTodo'] });
 
   dash.calc('ultima', {
     title: 'Última rueda y cambio contra la anterior',
@@ -1161,12 +1165,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   const F = window.rxFmt;
   let elegido = null, rango = 'TODO';
   const sel = document.getElementById('rx-ctr-sel');
-  const datos = () => { const d = dash.data('curva'); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
-  const vigentes = () => {
-    const all = datos(); if (!all.length) return [];
-    const ult = all.reduce((m, r) => (r.fecha > m ? r.fecha : m), '');
-    return all.filter((r) => r.fecha === ult).sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
-  };
+  const datos = () => { const d = dash.data('curvaTodo'); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
   const serie = () => {
     let s = datos().filter((r) => r.contrato === elegido).sort((a, b) => a.fecha.localeCompare(b.fecha));
     if (s.length && rango !== 'TODO') {
@@ -1183,14 +1182,22 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   }));
 
   dash.draw('ctr-stats', (el) => {
-    const v = vigentes();
-    // Lista de contratos vigentes a la fecha; por defecto, el de mayor interés abierto entre los líquidos.
-    const ids = v.map((r) => r.contrato);
-    if (!elegido || !ids.includes(elegido)) {
-      const liq = v.filter((r) => r.liquido); const base = liq.length ? liq : v;
-      elegido = base.length ? base.reduce((a, b) => ((b.interesAbierto || 0) > (a.interesAbierto || 0) ? b : a)).contrato : null;
+    // Todos los contratos del histórico, sin importar la fecha del informe.
+    const all = datos();
+    const info = new Map();
+    all.forEach((r) => { const c = info.get(r.contrato) || { contrato: r.contrato, vencimiento: r.vencimiento, ult: '' }; if (r.fecha > c.ult) c.ult = r.fecha; info.set(r.contrato, c); });
+    const hoy = all.reduce((mx, r) => (r.fecha > mx ? r.fecha : mx), '');
+    const lista = [...info.values()].sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
+    const vig = lista.filter((c) => c.vencimiento >= hoy), venc = lista.filter((c) => c.vencimiento < hoy).reverse();
+    if (!elegido || !info.has(elegido)) {
+      // Por defecto: el de mayor interés abierto en la fecha del informe (entre los líquidos).
+      const ref = dash.corte || hoy;
+      const delDia = all.filter((r) => r.fecha === all.filter((x) => x.fecha <= ref).reduce((mx, x) => (x.fecha > mx ? x.fecha : mx), ''));
+      const liq = delDia.filter((r) => r.liquido); const base = liq.length ? liq : delDia;
+      elegido = base.length ? base.reduce((a, b) => ((b.interesAbierto || 0) > (a.interesAbierto || 0) ? b : a)).contrato : (lista[0] && lista[0].contrato);
     }
-    sel.replaceChildren(...ids.map((c) => new Option(c.replace('DLR/', 'DLR ') + ' · vence ' + F.fecha(v.find((r) => r.contrato === c).vencimiento), c)));
+    const grupo = (nombre, items) => { const g = document.createElement('optgroup'); g.label = nombre; items.forEach((c) => g.append(new Option(c.contrato.replace('DLR/', 'DLR ') + ' · vence ' + F.fecha(c.vencimiento), c.contrato))); return g; };
+    sel.replaceChildren(...[vig.length && grupo('Vigentes', vig), venc.length && grupo('Vencidos', venc)].filter(Boolean));
     if (elegido) sel.value = elegido;
     el.replaceChildren();
     const s = datos().filter((r) => r.contrato === elegido).sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -1206,8 +1213,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       d.append(a, b, c); el.append(d);
     };
     stat('Último ajuste', '$' + F.num(u.precio, 1), 'Al ' + F.fecha(u.fecha));
-    stat('TNA implícita', F.pct(u.tna), 'TEA ' + F.pct(u.tea) + ' · devaluación ' + F.pct2(u.devaluacion));
-    stat('Días al vencimiento', String(u.dias), 'Vence ' + F.fecha(u.vencimiento));
+    const ut = [...s].reverse().find((r) => r.tna != null && isFinite(r.tna)) || u;
+    stat('TNA implícita', F.pct(ut.tna), 'TEA ' + F.pct(ut.tea) + ' · devaluación ' + F.pct2(ut.devaluacion) + (ut !== u ? ' · al ' + F.fecha(ut.fecha) : ''));
+    stat('Días al vencimiento', u.dias > 0 ? String(u.dias) : 'Vencido', 'Vence ' + F.fecha(u.vencimiento));
     const sp = document.createElement('span');
     const vv = document.createElement('span'); vv.textContent = (varP > 0 ? '▲ +' : varP < 0 ? '▼ ' : '') + F.pct2(varP);
     vv.className = varP > 0 ? 'rx-sube' : varP < 0 ? 'rx-baja' : '';
