@@ -1223,92 +1223,103 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     stat('Variación del precio · ' + (rango === 'TODO' ? 'todo el histórico' : rango === '1M' ? 'último mes' : 'últimos 3 meses'), '$' + F.num(p0.precio, 1) + ' → $' + F.num(u.precio, 1), sp);
   });
 
+  // Variables del gráfico del contrato: todas opcionales, como en la curva de tasas.
+  // Eje izquierdo en % (TNA y devaluación); eje derecho en contratos (barras). Precio y A3500 van en la etiqueta del mouse.
+  const CVARS = [
+    { k: 'tna', label: 'TNA', eje: '%', color: () => dash.colors[0], ancho: 2.5, on: true },
+    { k: 'devaluacion', label: 'Devaluación implícita', eje: '%', color: () => dash.colors[3], ancho: 2, dash: '2 3', on: false },
+    { k: 'volumen', label: 'Volumen (barras, eje derecho)', eje: 'n', color: () => dash.colors[1], on: false },
+    { k: 'interesAbierto', label: 'Interés abierto (barras, eje derecho)', eje: 'n', color: () => 'var(--cds-chart-muted)', on: true }
+  ];
+  const cAct = new Set(CVARS.filter((v) => v.on).map((v) => v.k));
+
   dash.draw('ctr-charts', (el) => {
     el.replaceChildren();
     const s = serie();
-    if (s.length < 2) { el.textContent = s.length ? 'Todavía hay un solo día de datos para este contrato.' : '—'; return; }
-    const W = Math.max(el.clientWidth, 280), narrow = W < 560;
-    const m = { l: narrow ? 50 : 62, r: narrow ? 12 : 20 };
-    const x = d3.scaleUtc().domain(d3.extent(s, (r) => r.t)).range([m.l, W - m.r]);
-    const cFut = dash.colors[0], cSpot = 'var(--cds-chart-muted)', cVol = dash.colors[1], cOi = 'var(--cds-chart-muted)';
-    const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-    const span = (x.domain()[1] - x.domain()[0]) / 864e5;
-    const fmtX = (t) => span > 75 ? MES[t.getUTCMonth()] + ' ' + String(t.getUTCFullYear()).slice(2) : t.getUTCDate() + ' ' + MES[t.getUTCMonth()];
-    const panels = [];
-    const titulo = (txt, items) => {
-      const t = document.createElement('div'); t.className = 'rx-ctr-t'; t.append(txt);
-      items.forEach(([lab, col, alto]) => { const sp = document.createElement('span'); const i = document.createElement('i'); i.style.background = col; if (alto) { i.style.height = '9px'; i.style.opacity = '0.6'; } sp.append(i, lab); t.append(sp); });
-      el.append(t);
-    };
-    const panel = (H, yDom, fmtY, ticks) => {
-      const y = d3.scaleLinear().domain(yDom).nice(ticks).range([H - 22, 8]);
-      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
-      svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(ticks).tickFormat(fmtY).tickSize(-(W - m.l - m.r)))
-        .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
-      svg.append('g').attr('transform', `translate(0,${H - 22})`).call((() => { const n = Math.max(2, Math.floor((W - m.l - m.r) / 85)); const ax = d3.axisBottom(x).tickFormat(fmtX).tickSizeOuter(0); if (span < 30) { const paso = Math.ceil(s.length / n); return ax.tickValues(s.filter((r, i) => (s.length - 1 - i) % paso === 0).map((r) => r.t)); } return ax.ticks(n); })())
-        .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
-      const cross = svg.append('line').attr('y1', 8).attr('y2', H - 22).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
-      const p = { svg, y, H, cross, dots: [] }; panels.push(p); return p;
-    };
-    const linea = (p, k, col, ancho, dashA) => {
-      const ok = s.filter((r) => r[k] != null && isFinite(r[k]));
-      p.svg.append('path').datum(ok).attr('fill', 'none').style('stroke', col).attr('stroke-width', ancho).attr('stroke-dasharray', dashA || null)
-        .attr('stroke-linejoin', 'round').attr('d', d3.line().x((r) => x(r.t)).y((r) => p.y(r[k])));
-      const dot = p.svg.append('circle').attr('r', 4).style('fill', col).style('stroke', 'var(--color-panel)').style('stroke-width', 2).style('display', 'none');
-      p.dots.push({ dot, k });
-    };
-    // 1) Precio de ajuste vs A3500
-    titulo('Precio de ajuste y dólar de referencia', [[elegido.replace('DLR/', 'DLR '), cFut], ['A3500', cSpot]]);
-    const ext = d3.extent(s.flatMap((r) => [r.precio, r.spot]));
-    const p1 = panel(narrow ? 200 : 230, [ext[0] * 0.98, ext[1] * 1.01], (v) => '$' + v.toLocaleString('es-AR'), 5);
-    linea(p1, 'spot', cSpot, 2, '5 4'); linea(p1, 'precio', cFut, 2.5);
-    // 2) TNA implícita
-    const cDev = dash.colors[3];
-    titulo('TNA y devaluación implícita', [['TNA', cFut], ['Devaluación implícita', cDev]]);
-    const tn = s.flatMap((r) => [r.tna, r.devaluacion]).filter((v) => v != null && isFinite(v));
-    const p2 = panel(narrow ? 140 : 160, [Math.min(0, d3.min(tn)), d3.max(tn) * 1.1], (v) => (v * 100).toFixed(0) + '%', 4);
-    linea(p2, 'devaluacion', cDev, 2, '2 3'); linea(p2, 'tna', cFut, 2);
-    // 3) Volumen e interés abierto
-    titulo('Volumen e interés abierto (contratos)', [['Volumen', cVol, true], ['Interés abierto', cOi, true]]);
-    const mx = d3.max(s, (r) => Math.max(r.volumen || 0, r.interesAbierto || 0)) || 1;
-    const fmtN = (v) => v >= 1e6 ? (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M' : v >= 1e3 ? Math.round(v / 1e3) + ' mil' : String(v);
-    const p3 = panel(narrow ? 130 : 150, [0, mx * 1.1], fmtN, 3);
-    const bw = Math.max(1.5, Math.min(10, (W - m.l - m.r) / s.length * 0.42));
-    p3.svg.insert('g', ':scope > line').selectAll('rect').data(s).join('rect')
-      .attr('x', (r) => x(r.t) - bw).attr('width', bw).attr('y', (r) => p3.y(r.interesAbierto || 0)).attr('height', (r) => p3.y(0) - p3.y(r.interesAbierto || 0))
-      .style('fill', cOi).style('opacity', 0.6);
-    p3.svg.insert('g', ':scope > line').selectAll('rect').data(s).join('rect')
-      .attr('x', (r) => x(r.t)).attr('width', bw).attr('y', (r) => p3.y(r.volumen || 0)).attr('height', (r) => p3.y(0) - p3.y(r.volumen || 0))
-      .style('fill', cVol).style('opacity', 0.6);
-    // Cursor compartido: cada gráfico muestra su propia etiqueta con sus datos.
-    const textos = [
-      (r) => `${F.fecha(r.fecha)} · ajuste $${F.num(r.precio, 1)} · A3500 $${F.num(r.spot, 2)}`,
-      (r) => `${F.fecha(r.fecha)} · TNA ${F.pct(r.tna)} · devaluación ${F.pct2(r.devaluacion)} · ${r.dias} días`,
-      (r) => `${F.fecha(r.fecha)} · volumen ${(r.volumen || 0).toLocaleString('es-AR')} · interés abierto ${(r.interesAbierto || 0).toLocaleString('es-AR')}`
-    ];
-    panels.forEach((p) => { p.tip = document.createElement('div'); p.tip.className = 'rx-tip'; p.tip.hidden = true; el.append(p.tip); });
-    const bis = d3.bisector((r) => r.t).center;
-    const mover = (ev, p) => {
-      const [mx2] = d3.pointer(ev, p.svg.node());
-      const r = s[bis(s, x.invert(mx2 * (W / p.svg.node().getBoundingClientRect().width)))];
-      const px = x(r.t);
-      const bx = el.getBoundingClientRect(), sx = px * bx.width / W;
-      panels.forEach((q, qi) => {
-        q.cross.style('display', null).attr('x1', px).attr('x2', px);
-        q.dots.forEach(({ dot, k }) => { if (r[k] == null) dot.style('display', 'none'); else dot.style('display', null).attr('cx', px).attr('cy', q.y(r[k])); });
-        q.tip.textContent = textos[qi](r); q.tip.hidden = false;
+    const nota = (txt) => { const p = document.createElement('p'); p.className = 'rx-note'; p.style.textAlign = 'center'; p.textContent = txt; el.append(p); };
+    if (s.length < 2) { nota(s.length ? 'Todavía hay un solo día de datos para este contrato.' : '—'); }
+    const act = CVARS.filter((v) => cAct.has(v.k));
+    const pcts = act.filter((v) => v.eje === '%'), barras = act.filter((v) => v.eje === 'n');
+    if (s.length >= 2 && !act.length) nota('Elegí al menos una variable para graficar.');
+    if (s.length >= 2 && act.length) {
+      const W = Math.max(el.clientWidth, 280), narrow = W < 560;
+      const H = narrow ? 300 : 360, mt = 12, mb = 24;
+      const m = { l: narrow ? 44 : 52, r: barras.length ? (narrow ? 50 : 60) : (narrow ? 12 : 20) };
+      const x = d3.scaleUtc().domain(d3.extent(s, (r) => r.t)).range([m.l, W - m.r]);
+      const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+      const span = (x.domain()[1] - x.domain()[0]) / 864e5;
+      const fmtX = (t) => span > 75 ? MES[t.getUTCMonth()] + ' ' + String(t.getUTCFullYear()).slice(2) : t.getUTCDate() + ' ' + MES[t.getUTCMonth()];
+      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+        .attr('role', 'img').attr('aria-label', 'Evolución de ' + elegido + ': ' + act.map((v) => v.label).join(', '));
+      const n = Math.max(2, Math.floor((W - m.l - m.r) / 85));
+      const ax = d3.axisBottom(x).tickFormat(fmtX).tickSizeOuter(0);
+      if (span < 30) { const paso = Math.ceil(s.length / n); ax.tickValues(s.filter((r, i) => (s.length - 1 - i) % paso === 0).map((r) => r.t)); } else ax.ticks(n);
+      svg.append('g').attr('transform', `translate(0,${H - mb})`).call(ax).call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+      let yP = null, yN = null;
+      if (pcts.length) {
+        const vals = s.flatMap((r) => pcts.map((v) => r[v.k])).filter((v) => v != null && isFinite(v));
+        yP = d3.scaleLinear().domain([Math.min(0, d3.min(vals)), d3.max(vals) * 1.1]).nice(5).range([H - mb, mt]);
+        svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(yP).ticks(5).tickFormat((v) => (v * 100).toFixed(0) + '%').tickSize(-(W - m.l - m.r)))
+          .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+      }
+      if (barras.length) {
+        const mx = d3.max(s, (r) => d3.max(barras, (v) => r[v.k] || 0)) || 1;
+        const fmtN = (v) => v >= 1e6 ? (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M' : v >= 1e3 ? Math.round(v / 1e3) + ' mil' : String(v);
+        yN = d3.scaleLinear().domain([0, mx * 1.15]).nice(5).range([H - mb, mt]);
+        svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(yN).ticks(5).tickFormat(fmtN).tickSizeOuter(0))
+          .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)')).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-axis)'));
+        if (!yP) svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(yN).ticks(5).tickFormat(() => '').tickSize(-(W - m.l - m.r)))
+          .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+        const total = Math.max(2, Math.min(14, (W - m.l - m.r) / s.length * 0.8)), bw = total / barras.length;
+        barras.forEach((v, bi) => {
+          svg.append('g').selectAll('rect').data(s).join('rect')
+            .attr('x', (r) => x(r.t) - total / 2 + bi * bw).attr('width', Math.max(1, bw - 0.5))
+            .attr('y', (r) => yN(r[v.k] || 0)).attr('height', (r) => yN(0) - yN(r[v.k] || 0))
+            .style('fill', v.color()).style('opacity', 0.55);
+        });
+      }
+      const dots = [];
+      pcts.forEach((v) => {
+        const ok = s.filter((r) => r[v.k] != null && isFinite(r[v.k]));
+        svg.append('path').datum(ok).attr('fill', 'none').style('stroke', v.color()).attr('stroke-width', v.ancho).attr('stroke-dasharray', v.dash || null)
+          .attr('stroke-linejoin', 'round').attr('d', d3.line().x((r) => x(r.t)).y((r) => yP(r[v.k])));
+        dots.push({ v, dot: svg.append('circle').attr('r', 4).style('fill', v.color()).style('stroke', 'var(--color-panel)').style('stroke-width', 2).style('display', 'none') });
       });
-      // Las tres etiquetas van del mismo lado del cursor.
-      const maxW = d3.max(panels, (q) => q.tip.offsetWidth), izq = sx + 12 + maxW > bx.width;
-      panels.forEach((q) => {
-        const tw = q.tip.offsetWidth;
-        q.tip.style.left = Math.max(0, Math.min(bx.width - tw, izq ? sx - tw - 12 : sx + 12)) + 'px';
-        q.tip.style.top = (q.svg.node().getBoundingClientRect().top - bx.top + 2) + 'px';
-      });
-    };
-    const salir = () => panels.forEach((q) => { q.tip.hidden = true; q.cross.style('display', 'none'); q.dots.forEach(({ dot }) => dot.style('display', 'none')); });
-    panels.forEach((p) => p.svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', W - m.l - m.r).attr('height', p.H).style('fill', 'transparent')
-      .on('pointermove', (ev) => mover(ev, p)).on('pointerleave', salir));
+      // Etiqueta del mouse: siempre precio de ajuste y A3500, más las variables encendidas.
+      const cross = svg.append('line').attr('y1', mt).attr('y2', H - mb).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+      const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true; el.append(tip);
+      const fmtV = { tna: (r) => 'TNA ' + F.pct(r.tna), devaluacion: (r) => 'devaluación ' + F.pct2(r.devaluacion),
+        volumen: (r) => 'vol. ' + (r.volumen || 0).toLocaleString('es-AR'), interesAbierto: (r) => 'int. abierto ' + (r.interesAbierto || 0).toLocaleString('es-AR') };
+      const bis = d3.bisector((r) => r.t).center;
+      svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', W - m.l - m.r).attr('height', H).style('fill', 'transparent')
+        .on('pointermove', (ev) => {
+          const [mx2] = d3.pointer(ev, svg.node());
+          const r = s[bis(s, x.invert(mx2 * (W / svg.node().getBoundingClientRect().width)))], px = x(r.t);
+          cross.style('display', null).attr('x1', px).attr('x2', px);
+          dots.forEach(({ v, dot }) => { if (r[v.k] == null) dot.style('display', 'none'); else dot.style('display', null).attr('cx', px).attr('cy', yP(r[v.k])); });
+          tip.textContent = [F.fecha(r.fecha), 'ajuste $' + F.num(r.precio, 1), 'A3500 $' + F.num(r.spot, 2), ...act.map((v) => fmtV[v.k](r)), r.dias + ' días'].join(' · ');
+          tip.hidden = false;
+          const bx = el.getBoundingClientRect(), sx = px * bx.width / W;
+          tip.style.whiteSpace = narrow ? 'normal' : 'nowrap'; tip.style.maxWidth = (bx.width - 8) + 'px';
+          const tw = tip.offsetWidth;
+          tip.style.left = Math.max(0, Math.min(bx.width - tw, sx + 12 + tw > bx.width ? sx - tw - 12 : sx + 12)) + 'px';
+          tip.style.top = (svg.node().getBoundingClientRect().top - bx.top + 2) + 'px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); dots.forEach(({ dot }) => dot.style('display', 'none')); });
+    }
+    // Botones para prender y apagar variables, debajo del gráfico como en la curva de tasas.
+    const chips = document.createElement('div'); chips.className = 'rx-legend'; chips.style.marginTop = '8px';
+    CVARS.forEach((v) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rx-var'; b.setAttribute('aria-pressed', String(cAct.has(v.k)));
+      const sw = document.createElement('i'); sw.style.background = v.color();
+      if (v.eje === 'n') { sw.style.height = '10px'; sw.style.opacity = '0.55'; }
+      b.append(sw, document.createTextNode(v.label));
+      b.addEventListener('click', () => { if (cAct.has(v.k)) cAct.delete(v.k); else cAct.add(v.k); dash.draw('ctr-charts'); });
+      chips.append(b);
+    });
+    const f = document.createElement('span'); f.className = 'rx-var-f'; f.textContent = 'Tocá cada variable para mostrarla u ocultarla. El precio de ajuste y el A3500 aparecen al pasar el mouse.';
+    chips.append(f);
+    el.append(chips);
   });
 }
 </script>
