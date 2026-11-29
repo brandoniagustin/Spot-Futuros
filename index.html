@@ -190,6 +190,22 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-cards .rx-card { text-align: center; padding: 14px 16px; border-radius: 10px; }
 .rx-cards .rx-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-fg); }
 .rx-sube { color: var(--color-ok); }
+.rx-ctr-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: center; align-items: center; margin: 6px 0 14px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-ctr-sel { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 5px 8px; }
+.rx-ctr-rango { display: inline-flex; gap: 6px; }
+.rx-ctr-rango button { font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 12px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); border-radius: 999px; cursor: pointer; }
+.rx-ctr-rango button[aria-pressed="true"] { background: var(--color-fg); color: var(--color-panel); border-color: var(--color-fg); }
+.rx-ctr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.rx-ctr-stat { text-align: center; padding: 8px; border-radius: 8px; background: var(--color-bg); }
+.rx-ctr-stat .k { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-ctr-stat .v { font-family: var(--font-anthropic-serif); font-size: 22px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.rx-ctr-stat .s { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+.rx-ctr-chart { position: relative; }
+.rx-ctr-chart svg { display: block; width: 100%; overflow: visible; }
+.rx-ctr-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+.rx-ctr-t { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); color: var(--color-fg); margin: 10px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.rx-ctr-t span { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: var(--color-fg-muted); }
+.rx-ctr-t i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .rx-var { font: inherit; font-size: var(--cds-font-size-caption); display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg-muted); cursor: pointer; }
 .rx-var i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .rx-var[aria-pressed="false"] i { opacity: .25 !important; }
@@ -384,6 +400,21 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <h2 class="rx-h">Precios de futuros, Pases y tasas forward entre todos los vencimientos</h2>
     <div class="rx-heat" data-draw="heat" data-source="matriz"></div>
     <p class="rx-scroll-hint">Deslizá hacia el costado para ver todo →</p>
+  </section>
+
+  <section class="rx-card" id="rx-contrato">
+    <h2 class="rx-h">Análisis por contrato</h2>
+    <div class="rx-ctr-ctl">
+      <label for="rx-ctr-sel">Contrato</label>
+      <select id="rx-ctr-sel" class="rx-ctr-sel"></select>
+      <div class="rx-ctr-rango" role="group" aria-label="Período">
+        <button type="button" data-r="1M" aria-pressed="false">1M</button>
+        <button type="button" data-r="3M" aria-pressed="false">3M</button>
+        <button type="button" data-r="TODO" aria-pressed="true">Todo</button>
+      </div>
+    </div>
+    <div class="rx-ctr-stats" data-draw="ctr-stats" data-source="curva"></div>
+    <div class="rx-ctr-chart" data-draw="ctr-charts" data-source="curva"></div>
   </section>
 
 </div>
@@ -1120,6 +1151,146 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     // Las etiquetas van al final, encima de todo, en orden: TNA, devaluación, forward.
     gLab.forEach((fn) => fn());
     if (!activas.size) { const p = document.createElement('p'); p.className = 'rx-note'; p.style.textAlign = 'center'; p.textContent = 'Elegí al menos una variable para graficar.'; el.append(p); }
+  });
+}
+</script>
+
+
+<script>
+{
+  const F = window.rxFmt;
+  let elegido = null, rango = 'TODO';
+  const sel = document.getElementById('rx-ctr-sel');
+  const datos = () => { const d = dash.data('curva'); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const vigentes = () => {
+    const all = datos(); if (!all.length) return [];
+    const ult = all.reduce((m, r) => (r.fecha > m ? r.fecha : m), '');
+    return all.filter((r) => r.fecha === ult).sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
+  };
+  const serie = () => {
+    let s = datos().filter((r) => r.contrato === elegido).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    if (s.length && rango !== 'TODO') {
+      const d = new Date(s[s.length - 1].fecha + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - (rango === '1M' ? 1 : 3));
+      const desde = d.toISOString().slice(0, 10); s = s.filter((r) => r.fecha >= desde);
+    }
+    return s.map((r) => ({ ...r, t: new Date(r.fecha + 'T00:00:00Z') }));
+  };
+  sel.addEventListener('change', () => { elegido = sel.value; dash.draw('ctr-stats'); dash.draw('ctr-charts'); });
+  document.querySelectorAll('.rx-ctr-rango button').forEach((b) => b.addEventListener('click', () => {
+    rango = b.dataset.r;
+    document.querySelectorAll('.rx-ctr-rango button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    dash.draw('ctr-charts');
+  }));
+
+  dash.draw('ctr-stats', (el) => {
+    const v = vigentes();
+    // Lista de contratos vigentes a la fecha; por defecto, el de mayor interés abierto entre los líquidos.
+    const ids = v.map((r) => r.contrato);
+    if (!elegido || !ids.includes(elegido)) {
+      const liq = v.filter((r) => r.liquido); const base = liq.length ? liq : v;
+      elegido = base.length ? base.reduce((a, b) => ((b.interesAbierto || 0) > (a.interesAbierto || 0) ? b : a)).contrato : null;
+    }
+    sel.replaceChildren(...ids.map((c) => new Option(c.replace('DLR/', 'DLR ') + ' · vence ' + F.fecha(v.find((r) => r.contrato === c).vencimiento), c)));
+    if (elegido) sel.value = elegido;
+    el.replaceChildren();
+    const s = datos().filter((r) => r.contrato === elegido).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    if (!s.length) { el.textContent = '—'; return; }
+    const u = s[s.length - 1], p0 = s[0];
+    const varP = u.precio / p0.precio - 1;
+    const stat = (k, v2, sub, cls) => {
+      const d = document.createElement('div'); d.className = 'rx-ctr-stat';
+      const a = document.createElement('div'); a.className = 'k'; a.textContent = k;
+      const b = document.createElement('div'); b.className = 'v'; b.textContent = v2;
+      const c = document.createElement('div'); c.className = 's';
+      if (sub instanceof Node) c.append(sub); else c.textContent = sub;
+      d.append(a, b, c); el.append(d);
+    };
+    stat('Último ajuste', '$' + F.num(u.precio, 1), 'Al ' + F.fecha(u.fecha));
+    stat('TNA implícita', F.pct(u.tna), 'TEA ' + F.pct(u.tea) + ' · devaluación ' + F.pct2(u.devaluacion));
+    stat('Días al vencimiento', String(u.dias), 'Vence ' + F.fecha(u.vencimiento));
+    const sp = document.createElement('span');
+    const vv = document.createElement('span'); vv.textContent = (varP > 0 ? '▲ +' : varP < 0 ? '▼ ' : '') + F.pct2(varP);
+    vv.className = varP > 0 ? 'rx-sube' : varP < 0 ? 'rx-baja' : '';
+    sp.append(vv, ' desde el ' + F.fecha(p0.fecha));
+    stat('Variación del precio', '$' + F.num(p0.precio, 1) + ' → $' + F.num(u.precio, 1), sp);
+  });
+
+  dash.draw('ctr-charts', (el) => {
+    el.replaceChildren();
+    const s = serie();
+    if (s.length < 2) { el.textContent = s.length ? 'Todavía hay un solo día de datos para este contrato.' : '—'; return; }
+    const W = Math.max(el.clientWidth, 280), narrow = W < 560;
+    const m = { l: narrow ? 50 : 62, r: narrow ? 12 : 20 };
+    const x = d3.scaleUtc().domain(d3.extent(s, (r) => r.t)).range([m.l, W - m.r]);
+    const cFut = dash.colors[0], cSpot = 'var(--cds-chart-muted)', cVol = dash.colors[1], cOi = 'var(--cds-chart-muted)';
+    const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const span = (x.domain()[1] - x.domain()[0]) / 864e5;
+    const fmtX = (t) => span > 75 ? MES[t.getUTCMonth()] + ' ' + String(t.getUTCFullYear()).slice(2) : t.getUTCDate() + ' ' + MES[t.getUTCMonth()];
+    const panels = [];
+    const titulo = (txt, items) => {
+      const t = document.createElement('div'); t.className = 'rx-ctr-t'; t.append(txt);
+      items.forEach(([lab, col, alto]) => { const sp = document.createElement('span'); const i = document.createElement('i'); i.style.background = col; if (alto) { i.style.height = '9px'; i.style.opacity = '0.6'; } sp.append(i, lab); t.append(sp); });
+      el.append(t);
+    };
+    const panel = (H, yDom, fmtY, ticks) => {
+      const y = d3.scaleLinear().domain(yDom).nice(ticks).range([H - 22, 8]);
+      const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
+      svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(ticks).tickFormat(fmtY).tickSize(-(W - m.l - m.r)))
+        .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+      svg.append('g').attr('transform', `translate(0,${H - 22})`).call((() => { const n = Math.max(2, Math.floor((W - m.l - m.r) / 85)); const ax = d3.axisBottom(x).tickFormat(fmtX).tickSizeOuter(0); if (span < 30) { const paso = Math.ceil(s.length / n); return ax.tickValues(s.filter((r, i) => (s.length - 1 - i) % paso === 0).map((r) => r.t)); } return ax.ticks(n); })())
+        .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+      const cross = svg.append('line').attr('y1', 8).attr('y2', H - 22).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+      const p = { svg, y, H, cross, dots: [] }; panels.push(p); return p;
+    };
+    const linea = (p, k, col, ancho, dashA) => {
+      const ok = s.filter((r) => r[k] != null && isFinite(r[k]));
+      p.svg.append('path').datum(ok).attr('fill', 'none').style('stroke', col).attr('stroke-width', ancho).attr('stroke-dasharray', dashA || null)
+        .attr('stroke-linejoin', 'round').attr('d', d3.line().x((r) => x(r.t)).y((r) => p.y(r[k])));
+      const dot = p.svg.append('circle').attr('r', 4).style('fill', col).style('stroke', 'var(--color-panel)').style('stroke-width', 2).style('display', 'none');
+      p.dots.push({ dot, k });
+    };
+    // 1) Precio de ajuste vs A3500
+    titulo('Precio de ajuste y dólar de referencia', [[elegido.replace('DLR/', 'DLR '), cFut], ['A3500', cSpot]]);
+    const ext = d3.extent(s.flatMap((r) => [r.precio, r.spot]));
+    const p1 = panel(narrow ? 200 : 230, [ext[0] * 0.98, ext[1] * 1.01], (v) => '$' + v.toLocaleString('es-AR'), 5);
+    linea(p1, 'spot', cSpot, 2, '5 4'); linea(p1, 'precio', cFut, 2.5);
+    // 2) TNA implícita
+    const cDev = dash.colors[5];
+    titulo('TNA y devaluación implícita', [['TNA', cFut], ['Devaluación implícita', cDev]]);
+    const tn = s.flatMap((r) => [r.tna, r.devaluacion]).filter((v) => v != null && isFinite(v));
+    const p2 = panel(narrow ? 140 : 160, [Math.min(0, d3.min(tn)), d3.max(tn) * 1.1], (v) => (v * 100).toFixed(0) + '%', 4);
+    linea(p2, 'devaluacion', cDev, 2, '2 3'); linea(p2, 'tna', cFut, 2);
+    // 3) Volumen e interés abierto
+    titulo('Volumen e interés abierto (contratos)', [['Volumen', cVol, true], ['Interés abierto', cOi, true]]);
+    const mx = d3.max(s, (r) => Math.max(r.volumen || 0, r.interesAbierto || 0)) || 1;
+    const fmtN = (v) => v >= 1e6 ? (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M' : v >= 1e3 ? Math.round(v / 1e3) + ' mil' : String(v);
+    const p3 = panel(narrow ? 130 : 150, [0, mx * 1.1], fmtN, 3);
+    const bw = Math.max(1.5, Math.min(10, (W - m.l - m.r) / s.length * 0.42));
+    p3.svg.insert('g', ':scope > line').selectAll('rect').data(s).join('rect')
+      .attr('x', (r) => x(r.t) - bw).attr('width', bw).attr('y', (r) => p3.y(r.interesAbierto || 0)).attr('height', (r) => p3.y(0) - p3.y(r.interesAbierto || 0))
+      .style('fill', cOi).style('opacity', 0.6);
+    p3.svg.insert('g', ':scope > line').selectAll('rect').data(s).join('rect')
+      .attr('x', (r) => x(r.t)).attr('width', bw).attr('y', (r) => p3.y(r.volumen || 0)).attr('height', (r) => p3.y(0) - p3.y(r.volumen || 0))
+      .style('fill', cVol).style('opacity', 0.6);
+    // Cursor compartido + tooltip
+    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true; el.append(tip);
+    const bis = d3.bisector((r) => r.t).center;
+    const mover = (ev, p) => {
+      const [mx2] = d3.pointer(ev, p.svg.node());
+      const r = s[bis(s, x.invert(mx2 * (W / p.svg.node().getBoundingClientRect().width)))];
+      const px = x(r.t);
+      panels.forEach((q) => { q.cross.style('display', null).attr('x1', px).attr('x2', px); q.dots.forEach(({ dot, k }) => { if (r[k] == null) dot.style('display', 'none'); else dot.style('display', null).attr('cx', px).attr('cy', q.y(r[k])); }); });
+      tip.textContent = `${F.fecha(r.fecha)} · ajuste $${F.num(r.precio, 1)} · A3500 $${F.num(r.spot, 2)} · TNA ${F.pct(r.tna)} · devaluación ${F.pct2(r.devaluacion)} · ${r.dias} días · vol. ${(r.volumen || 0).toLocaleString('es-AR')} · int. abierto ${(r.interesAbierto || 0).toLocaleString('es-AR')}`;
+      tip.hidden = false;
+      const bx = el.getBoundingClientRect(), sx = px * bx.width / W;
+      tip.style.whiteSpace = narrow ? 'normal' : 'nowrap'; tip.style.maxWidth = (bx.width - 8) + 'px';
+      const tw = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(bx.width - tw, sx + 12 + tw > bx.width ? sx - tw - 12 : sx + 12)) + 'px';
+      tip.style.top = (panels[0].svg.node().getBoundingClientRect().top - bx.top + 2) + 'px';
+    };
+    const salir = () => { tip.hidden = true; panels.forEach((q) => { q.cross.style('display', 'none'); q.dots.forEach(({ dot }) => dot.style('display', 'none')); }); };
+    panels.forEach((p) => p.svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', W - m.l - m.r).attr('height', p.H).style('fill', 'transparent')
+      .on('pointermove', (ev) => mover(ev, p)).on('pointerleave', salir));
   });
 }
 </script>
