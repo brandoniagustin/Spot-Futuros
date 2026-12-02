@@ -106,6 +106,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       src[k] = { status: 'ok', data: rows };
     }
     if (raw.historico) src.historicoTodo = { status: 'ok', data: raw.historico };
+    if (diario.a3500) src.a3500d = { status: 'ok', data: diario.a3500.filter((r) => !corte || r.fecha <= corte) };
+    else if (raw.a3500) src.a3500d = { status: 'ok', data: raw.a3500.filter((r) => !corte || r.fecha <= corte) };
     if (diario.ccl) src.ccld = { status: 'ok', data: diario.ccl.filter((r) => !corte || r.fecha <= corte) };
     else if (raw.ccl) src.ccld = { status: 'ok', data: raw.ccl.filter((r) => !corte || r.fecha <= corte) };
     for (const k in cache) delete cache[k];
@@ -375,8 +377,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </section>
 
   <section class="rx-card" id="rx-a3500-ccl">
-    <h2 class="rx-h">A3500, CCL y MEP, últimos 12 meses</h2>
-    <div class="rx-spark" data-draw="mes-chart" data-source="a3500 cclmes mepmes"></div>
+    <h2 class="rx-h">Dólar de referencia A3500 (BCRA)</h2>
+    <div class="rx-spark" data-draw="mes-chart" data-source="a3500d volumen"></div>
+    <div class="rx-note" style="text-align:center;margin-bottom:14px">Barras: volumen diario en A3 de dólar transferencia más MEP (segmento mayorista, todos los plazos), en millones de USD, eje derecho.</div>
     <div class="rx-firma">Agustín Brandoni · @brandoniagustin</div>
   </section>
 
@@ -759,154 +762,82 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   a35text('a35-ffin', (r) => F.fecha(r.fechaFin));
   dash.draw('a35-var', (el) => { const r = a35(); window.rxYtd(el, r && r.variacion); });
 
-  // A3500 y CCL de cierre de cada mes, en un solo gráfico.
+  // A3500 del BCRA, rueda por rueda, con botones de período, volumen en A3 (transferencia + MEP) y variación del período.
+  const A35_RANGOS = [['1M', '1M'], ['3M', '3M'], ['6M', '6M'], ['1A', '1A'], ['YTD', 'Este año'], ['ALL', 'Desde 2025']];
+  let a35Rango = '1A';
   dash.draw('mes-chart', (el) => {
     el.replaceChildren();
-    const da = dash.data('a3500'), dc = dash.data('cclmes'), dm = dash.data('mepmes');
-    if (da.status === 'error' || dc.status === 'error' || dm.status === 'error') { const p = document.createElement('p'); p.className = 'rx-fail'; p.textContent = 'No se pudo cargar la serie del A3500 o del CCL.'; el.append(p); return; }
-    const mk = (rows, key) => (rows || []).map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r[key]) })).filter((r) => isFinite(r.v)).sort((a, b) => a.t - b.t);
-    const series = [
-      { name: 'A3500', color: dash.colors[0], pts: da.status === 'ok' ? mk(da.data, 'a3500') : [] },
-      { name: 'CCL', color: dash.colors.length > 1 ? dash.colors[1] : dash.colors[0], pts: dc.status === 'ok' ? mk(dc.data, 'ccl') : [] },
-      { name: 'MEP', color: dash.colors.length > 2 ? dash.colors[2] : dash.colors[0], pts: dm.status === 'ok' ? mk(dm.data, 'mep') : [] }
-    ].filter((s) => s.pts.length);
-    if (!series.length) { el.textContent = '—'; return; }
-    const all = series.flatMap((s) => s.pts);
-    // La brecha y el canje pasaron a la página de dólar MEP y cable (gráfico "Brechas").
-    const br = [], cj = [];
-    const W = Math.max(el.clientWidth, 280), H = br.length ? 400 : 260, m = { t: 22, r: br.length ? 52 : 16, b: 22, l: 62 };
-    // Con brecha: los dólares arriba y la brecha en una franja abajo, para que no se pisen las etiquetas.
-    const split = br.length ? m.t + (H - m.t - m.b) * 0.68 : H - m.b;
-    // Dejo un espacio a la derecha del último punto para escribir los últimos valores sin que los tape la curva.
-    // El eje de brecha y canje va pegado al final de las curvas, en la franja de abajo; arriba, ese mismo margen lleva los últimos valores.
-    const narrow = W < 560;
-    m.r = narrow ? 58 : 80;
-    if (narrow) m.l = 50;
-    const x = d3.scaleUtc().domain(d3.extent(all, (p) => p.t)).range([m.l, W - m.r - 22]);
-    const y = d3.scaleLinear().domain(d3.extent(all, (p) => p.v)).nice(4).range([split, m.t]);
+    const dd = dash.data('a3500d');
+    if (dd.status === 'error') { const p = document.createElement('p'); p.className = 'rx-fail'; p.textContent = 'No se pudo cargar la serie del A3500.'; el.append(p); return; }
+    let pts = (dd.data || []).map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r.a3500) })).filter((r) => isFinite(r.v) && r.fecha >= '2025-01-01').sort((a, b) => a.t - b.t);
+    // Botones de período
+    const bar = document.createElement('div'); bar.className = 'rx-legend'; bar.style.justifyContent = 'center'; bar.style.margin = '0 0 var(--cds-gap-sm)';
+    A35_RANGOS.forEach(([k, txt]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rx-var'; b.textContent = txt; b.setAttribute('aria-pressed', String(k === a35Rango));
+      b.addEventListener('click', () => { a35Rango = k; dash.draw('mes-chart'); });
+      bar.append(b);
+    });
+    el.append(bar);
+    if (!pts.length) { const p = document.createElement('p'); p.textContent = '—'; el.append(p); return; }
+    if (a35Rango !== 'ALL') {
+      const d = new Date(pts[pts.length - 1].t);
+      if (a35Rango === 'YTD') d.setUTCMonth(0, 1); else d.setUTCMonth(d.getUTCMonth() - { '1M': 1, '3M': 3, '6M': 6, '1A': 12 }[a35Rango]);
+      pts = pts.filter((p) => p.t >= d);
+    }
+    // Variación de la A3500 en el período elegido
+    const p0 = pts[0], u = pts[pts.length - 1], vari = u.v / p0.v - 1;
+    const vEl = document.createElement('div'); vEl.className = 'rx-sub'; vEl.style.textAlign = 'center'; vEl.style.margin = '0 0 var(--cds-gap-sm)';
+    const sp = document.createElement('b'); sp.textContent = (vari > 0 ? '▲ +' : vari < 0 ? '▼ ' : '') + F.pct2(vari); sp.className = vari > 0 ? 'rx-sube' : vari < 0 ? 'rx-baja' : '';
+    vEl.append('Variación en el período: ', sp, ' · de ' + F.peso(p0.v) + ' (' + F.fecha(p0.fecha) + ') a ' + F.peso(u.v) + ' (' + F.fecha(u.fecha) + ')');
+    el.append(vEl);
+    // Volumen diario en A3 (mayorista, todos los plazos): dólar transferencia (UST$T) más MEP (USMEP), en millones de USD
+    const dv = dash.data('volumen');
+    const volMap = new Map(dv.status === 'ok' && Array.isArray(dv.data) ? dv.data.map((r) => [r.fecha, ((Number(r.transferencia) || 0) + (Number(r.mep) || 0)) / 1e6]) : []);
+    pts.forEach((p) => { p.vol = volMap.has(p.fecha) ? volMap.get(p.fecha) : null; });
+    const conVol = pts.filter((p) => p.vol != null && isFinite(p.vol));
+    const W = Math.max(el.clientWidth, 280), narrow = W < 560, H = narrow ? 260 : 320;
+    const m = { t: 14, r: narrow ? 76 : 80, b: 22, l: narrow ? 52 : 62 };
+    const x = d3.scaleUtc().domain(d3.extent(pts, (p) => p.t)).range([m.l, W - m.r]);
+    const y = d3.scaleLinear().domain(d3.extent(pts, (p) => p.v)).nice(5).range([H - m.b, m.t]);
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
-      .attr('role', 'img').attr('aria-label', 'A3500 y dólar contado con liquidación al cierre de cada mes desde fin de 2025');
+      .attr('role', 'img').attr('aria-label', 'Dólar de referencia A3500 del BCRA, cierre de cada rueda');
     const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-    const fechas = [...new Set(all.map((p) => +p.t))].sort((a, b) => a - b).map((n) => new Date(n));
-    const step = Math.max(1, Math.ceil((narrow ? 56 : 40) / ((W - m.l - m.r) / Math.max(1, fechas.length - 1))));
-    const tv = fechas.filter((t, k) => (fechas.length - 1 - k) % step === 0);
-    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(tv).tickFormat((t) => MES[t.getUTCMonth()] + ' ' + String(t.getUTCFullYear()).slice(2)).tickSizeOuter(0))
+    const dias = (pts[pts.length - 1].t - pts[0].t) / 864e5;
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`)
+      .call(d3.axisBottom(x).ticks(narrow ? 4 : 8).tickSizeOuter(0).tickFormat((t) => dias <= 100 ? t.getUTCDate() + ' ' + MES[t.getUTCMonth()] : MES[t.getUTCMonth()] + ' ' + String(t.getUTCFullYear()).slice(2)))
       .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
-    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => '$' + v.toLocaleString('es-AR')).tickSize(-(W - m.l - m.r)))
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => '$' + v.toLocaleString('es-AR')).tickSize(-(W - m.l - m.r)))
       .call((g) => g.select('.domain').remove())
       .call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
-    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true;
-    // Solo puntos, cada uno con su valor. Las etiquetas van a la derecha del punto y se corren en vertical para no pisarse.
-    const lab = [];
-    series.forEach((s) => s.pts.forEach((p) => lab.push({ s, p, x: x(p.t), y: y(p.v) })));
-    const stepPx = (W - m.l - m.r - 22) / Math.max(1, fechas.length - 1);
-    const cada = narrow ? Infinity : stepPx < 62 ? 2 : 1;
-    const idx = new Map(fechas.map((t, k) => [+t, k]));
-    const visibles = lab.filter((l) => { const k = idx.get(+l.p.t); return (cada !== Infinity && k % cada === 0) || k === fechas.length - 1; });
-    d3.group(visibles, (l) => +l.p.t).forEach((g) => {
-      g.sort((a, b) => a.y - b.y);
-      g.forEach((l) => { l.ly = l.y; });
-      for (let k = 1; k < g.length; k++) if (g[k].ly - g[k - 1].ly < 13) g[k].ly = g[k - 1].ly + 13;
-      const corr = d3.mean(g, (l) => l.ly - l.y);
-      g.forEach((l) => { l.ly -= corr; });
-      const abajo = g[g.length - 1].ly - (split - 2), arriba = m.t - g[0].ly;
-      if (abajo > 0) g.forEach((l) => { l.ly -= abajo; });
-      else if (arriba > 0) g.forEach((l) => { l.ly += arriba; });
-    });
-    const gl = svg.append('g');
-    visibles.forEach((l) => {
-      if (Math.abs(l.ly - l.y) > 4) gl.append('line').attr('x1', l.x + 3).attr('y1', l.y).attr('x2', l.x + 7).attr('y2', l.ly).style('stroke', l.s.color).attr('stroke-width', 1);
-      gl.append('text').attr('x', l.x + 8).attr('y', l.ly + 4).attr('text-anchor', 'start').style('fill', l.s.color)
-        .style('font-weight', 'var(--cds-font-weight-medium)').style('font-size', '11px')
-        .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
-        .text('$' + F.num(l.p.v, 0));
-    });
-    series.forEach((s) => {
-      svg.append('g').selectAll('circle').data(s.pts).join('circle')
-        .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p.v)).attr('r', 4).style('fill', s.color);
-      svg.append('g').selectAll('circle').data(s.pts).join('circle')
-        .attr('cx', (p) => x(p.t)).attr('cy', (p) => y(p.v)).attr('r', 8).style('fill', 'transparent')
-        .on('pointerenter', (ev, p) => {
-          tip.textContent = `${F.fecha(p.fecha)} · ${s.name} $${F.num(p.v, 2)}`;
-          tip.hidden = false;
-          const bx = el.getBoundingClientRect();
-          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
-          left = Math.min(left, bx.width - tip.offsetWidth - 4);
-          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
-        })
-        .on('pointerleave', () => { tip.hidden = true; });
-    });
-    // Brecha CCL / A3500 en el eje derecho, solo puntos con su porcentaje.
-    const bc = window.rxFwdColor();
-    if (br.length) {
-      const y2 = d3.scaleLinear().domain([0, d3.max(br.concat(cj), (p) => p.v) * 1.15]).nice(3).range([H - m.b - 14, split + 22]);
-      svg.append('g').attr('transform', `translate(${W - m.r},0)`).call(d3.axisRight(y2).ticks(3).tickFormat((v) => (v * 100).toFixed(0) + '%').tickSizeOuter(0))
-        .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'))
-        .call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-axis)'));
-      svg.append('g').selectAll('rect').data(br).join('rect')
-        .attr('x', (p) => x(p.t) - 4).attr('y', (p) => y2(p.v) - 4).attr('width', 8).attr('height', 8).style('fill', bc)
-        .on('pointerenter', (ev, p) => {
-          tip.textContent = `${F.fecha(p.fecha)} · brecha CCL / A3500 ${F.pct(p.v)}`;
-          tip.hidden = false;
-          const bx = el.getBoundingClientRect();
-          let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
-          left = Math.min(left, bx.width - tip.offsetWidth - 4);
-          tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
-        })
-        .on('pointerleave', () => { tip.hidden = true; });
-      const every = narrow ? Infinity : (W - m.l - m.r) / Math.max(1, br.length - 1) < 40 ? 2 : 1;
-      svg.append('g').selectAll('text').data(br.filter((p, k) => (every !== Infinity && k % every === 0) || k === br.length - 1)).join('text')
-        .attr('x', (p) => x(p.t)).attr('y', (p) => y2(p.v) - 8).attr('text-anchor', 'middle').style('fill', bc)
-        .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
-        .text((p) => F.pct(p.v));
-      // Canje CCL / MEP: puntos redondos en el mismo eje, con el porcentaje debajo.
-      if (cj.length) {
-        const kc = dash.colors.length > 3 ? dash.colors[3] : 'var(--color-fg-muted)';
-        svg.append('g').selectAll('circle').data(cj).join('circle')
-          .attr('cx', (p) => x(p.t)).attr('cy', (p) => y2(p.v)).attr('r', 4.5).style('fill', kc)
-          .on('pointerenter', (ev, p) => {
-            tip.textContent = `${F.fecha(p.fecha)} · canje CCL / MEP ${F.pct(p.v)}`;
-            tip.hidden = false;
-            const bx = el.getBoundingClientRect();
-            let left = ev.clientX - bx.left + 10; const top = ev.clientY - bx.top - 34;
-            left = Math.min(left, bx.width - tip.offsetWidth - 4);
-            tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
-          })
-          .on('pointerleave', () => { tip.hidden = true; });
-        svg.append('g').selectAll('text').data(cj.filter((p, k) => (every !== Infinity && k % every === 0) || k === cj.length - 1)).join('text')
-          .attr('x', (p) => x(p.t)).attr('y', (p) => y2(p.v) + 16).attr('text-anchor', 'middle').style('fill', kc)
-          .style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', '3px')
-          .text((p) => F.pct(p.v));
-        window.rxCanjeColor = kc;
-      }
+    const color = dash.colors[0];
+    // Barras de volumen en la franja de abajo (un tercio del alto), con su eje a la derecha
+    if (conVol.length) {
+      const yv = d3.scaleLinear().domain([0, d3.max(conVol, (p) => p.vol) * 1.05]).nice(3).range([H - m.b, H - m.b - (H - m.t - m.b) * 0.3]);
+      const bw = Math.max(1, Math.min(10, (W - m.l - m.r) / pts.length * 0.7));
+      svg.append('g').selectAll('rect').data(conVol).join('rect').attr('x', (p) => x(p.t) - bw / 2).attr('width', bw)
+        .attr('y', (p) => yv(p.vol)).attr('height', (p) => H - m.b - yv(p.vol)).attr('fill', dash.colors[5]).attr('opacity', 0.45);
+      svg.append('g').attr('transform', `translate(${W - m.r + 6},0)`).call(d3.axisRight(yv).ticks(3).tickFormat((v) => v ? Math.round(v).toLocaleString('es-AR') + ' M' : '').tickSizeOuter(0))
+        .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').remove());
     }
-    el.append(tip);
-    const lg = document.createElement('div'); lg.className = 'rx-legend';
-    series.forEach((s) => {
-      const sp = document.createElement('span');
-      const sw = document.createElement('i'); sw.style.background = s.color; sw.style.width = '9px'; sw.style.height = '9px'; sw.style.borderRadius = '50%';
-      sp.append(sw, document.createTextNode(s.name + ' (eje izquierdo)'));
-      lg.append(sp);
-    });
-    // Brecha y canje: leyenda abajo del gráfico.
-    const lg2 = document.createElement('div'); lg2.className = 'rx-legend';
-    if (br.length) {
-      const sp = document.createElement('span');
-      const sw = document.createElement('i'); sw.style.background = bc; sw.style.width = '8px'; sw.style.height = '8px';
-      sp.append(sw, document.createTextNode('Brecha CCL / A3500 (eje derecho)'));
-      lg2.append(sp);
-    }
-    if (br.length && cj.length) {
-      const sp = document.createElement('span');
-      const sw = document.createElement('i'); sw.style.background = dash.colors.length > 3 ? dash.colors[3] : 'var(--color-fg-muted)'; sw.style.width = '9px'; sw.style.height = '9px'; sw.style.borderRadius = '50%';
-      sp.append(sw, document.createTextNode('Canje CCL / MEP (eje derecho)'));
-      lg2.append(sp);
-    }
-    lg.style.margin = '0 0 var(--cds-gap-sm)';
-    lg.style.justifyContent = 'center';
-    lg2.style.justifyContent = 'center';
-    el.prepend(lg);
-    if (lg2.children.length) el.append(lg2);
+    svg.append('path').datum(pts).attr('fill', 'none').attr('stroke', color).attr('stroke-width', 2).attr('d', d3.line().x((p) => x(p.t)).y((p) => y(p.v)));
+    svg.append('circle').attr('cx', x(u.t)).attr('cy', y(u.v)).attr('r', 3.5).attr('fill', color);
+    svg.append('text').attr('x', x(u.t) + 7).attr('y', y(u.v) + 4).style('fill', color).style('font-weight', 600).text(F.peso(u.v));
+    // Tooltip con la rueda más cercana al mouse
+    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true; el.append(tip);
+    const guia = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').attr('stroke-dasharray', '3 3').attr('visibility', 'hidden');
+    const punto = svg.append('circle').attr('r', 4).attr('fill', color).attr('visibility', 'hidden');
+    const bis = d3.bisector((p) => p.t).center;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev), p = pts[bis(pts, x.invert(px))];
+        guia.attr('x1', x(p.t)).attr('x2', x(p.t)).attr('visibility', 'visible');
+        punto.attr('cx', x(p.t)).attr('cy', y(p.v)).attr('visibility', 'visible');
+        tip.textContent = F.fecha(p.fecha) + ' · A3500 ' + F.peso(p.v) + (p.vol != null ? ' · volumen (transferencia + MEP) USD ' + Math.round(p.vol).toLocaleString('es-AR') + ' M' : ''); tip.hidden = false;
+        const bx = el.getBoundingClientRect(), sx = x(p.t) * bx.width / W;
+        let left = sx + 12; if (left + tip.offsetWidth > bx.width) left = sx - tip.offsetWidth - 12;
+        tip.style.left = Math.max(0, left) + 'px'; tip.style.top = (bar.offsetHeight + vEl.offsetHeight + 8) + 'px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; guia.attr('visibility', 'hidden'); punto.attr('visibility', 'hidden'); });
   });
 
   // Mapa de calor: filas = contrato corto, columnas = contrato largo; diagonal = precio.
