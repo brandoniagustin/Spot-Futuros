@@ -62,6 +62,13 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   .rx-fecha label { width: 100%; text-align: center; }
   .rx-cards { grid-template-columns: 1fr !important; gap: 10px !important; }
   .rx-cards .rx-card { padding: 10px 12px !important; }
+  .rx-cards .rx-card--doble { grid-column: auto !important; }
+  .rx-dual .rx-big { font-size: 22px !important; }
+  .rx-dual { grid-template-columns: 1fr 1fr !important; }
+  .rx-dual > div:last-child { border-left: 1px solid var(--color-border, rgba(127,127,127,.25)); }
+  .rx-pase { grid-column: 1 / -1; order: 3; margin-top: 8px; }
+  .rx-pase::before { top: 50% !important; bottom: auto !important; left: 0 !important; right: 0; border-left: 0 !important; border-top: 1px solid var(--color-border, rgba(127,127,127,.25)); }
+  .rx-pase-pill { flex-direction: row !important; gap: 6px !important; }
   .rx-big { font-size: 24px !important; margin: 2px 0 !important; }
   .rx-card { padding: 12px !important; }
   .rx-h { font-size: 15px !important; }
@@ -198,6 +205,11 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-cards .rx-card { text-align: center; padding: 14px 16px; border-radius: 10px; }
 .rx-cards .rx-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-fg); }
 .rx-sube { color: var(--color-ok); }
+.rx-mkt { display: flex; justify-content: center; align-items: center; gap: 8px; margin: -2px 0 10px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-mkt b { font-weight: var(--cds-font-weight-medium); }
+.rx-mkt-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--color-fg-muted); display: inline-block; }
+.rx-mkt.abierto b { color: var(--color-ok); } .rx-mkt.abierto .rx-mkt-dot { background: var(--color-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 22%, transparent); }
+.rx-mkt.cerrado b { color: var(--color-bad); } .rx-mkt.cerrado .rx-mkt-dot { background: var(--color-bad); }
 .rx-ctr-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: center; align-items: center; margin: 6px 0 14px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .rx-ctr-sel { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 6px; padding: 5px 8px; }
 .rx-ctr-rango { display: inline-flex; gap: 6px; }
@@ -248,6 +260,16 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-cards .rx-label i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; flex: none; }
 .rx-cards .rx-big { font-size: 28px; margin: 4px 0; }
 .rx-cards .rx-sub { font-variant-numeric: tabular-nums; }
+.rx-cards .rx-card--doble { grid-column: span 2; }
+.rx-dual { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 6px; }
+.rx-pase { position: relative; display: flex; align-items: center; justify-content: center; }
+.rx-pase::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--color-border, rgba(127,127,127,.25)); }
+.rx-pase-pill { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 9px; border: 1px solid var(--color-border, rgba(127,127,127,.25)); border-radius: 8px; background: var(--color-bg); font-size: 11px; line-height: 1.25; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx-pase-pill b { font-size: 13px; font-weight: 600; color: var(--color-fg); }
+.rx-dual .rx-plazo { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.rx-big--var { display: flex; justify-content: center; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.rx-big--var .rx-var-pct { font-family: var(--font-anthropic-sans); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rx-dual .rx-plazo b { color: var(--color-fg); font-weight: 600; }
 .rx-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
 .rx-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .rx-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; margin: var(--cds-gap-xs) 0; white-space: nowrap; }
@@ -331,7 +353,14 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 
   <section id="rx-vivo">
     <h2 class="rx-vol-h">Último operado en A3 · mercado de cambios<small>Segmento mayorista · se actualiza cada 5 minutos de 10 a 15 hs</small></h2>
+    <div class="rx-mkt" id="rx-mkt"><span class="rx-mkt-dot"></span><b id="rx-mkt-txt">—</b><span id="rx-mkt-det"></span></div>
     <div class="rx-cards" id="rx-vivo-cards"></div>
+    <section class="rx-card" id="rx-vivo-graf" style="margin-top:14px" hidden>
+      <h2 class="rx-h">Operaciones del día en A3 · precio de cada operación</h2>
+      <div class="rx-legend" id="rx-vivo-leg"></div>
+      <div class="rx-chart" id="rx-vivo-chart" style="min-height:300px"></div>
+      <div class="rx-firma">Agustín Brandoni · @brandoniagustin</div>
+    </section>
     <p class="rx-note" id="rx-vivo-estado" style="text-align:center;margin-top:8px">Cargando cotizaciones…</p>
   </section>
 
@@ -1381,25 +1410,71 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   const URL_VIVO = 'https://raw.githubusercontent.com/brandoniagustin/Spot-Futuros/vivo/vivo_a3.json';
   const cards = document.getElementById('rx-vivo-cards'), estado = document.getElementById('rx-vivo-estado'), secc = document.getElementById('rx-vivo');
   if (!cards) return;
-  const ITEMS = [['UST$T', '000', 'Dólar transferencia · CI'], ['UST$T', '001', 'Dólar transferencia · 24 hs'], ['USMEP', '000', 'Dólar MEP · CI'], ['USMEP', '001', 'Dólar MEP · 24 hs']];
+  // [ticker, título, plazos]: cada dólar va en una sola tarjeta con CI y 24 hs.
+  const ITEMS = [['UST$T', 'Dólar transferencia', ['000', '001']], ['USMEP', 'Dólar MEP', ['000', '001']]];
+  const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  // Fecha de liquidación: CI liquida el día de la operación; 24 hs, el día hábil siguiente
+  // (salta sábados, domingos y los feriados que informa A3; un viernes liquida el lunes o después).
+  const liquidacion = (pl) => {
+    const fer = new Set((ultimo.feriados || []).map((x) => x.fecha));
+    const d = new Date(ultimo.fecha + 'T12:00:00Z');
+    let n = pl === '001' ? 1 : 0;
+    while (n > 0) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6 && !fer.has(d.toISOString().slice(0, 10))) n--; }
+    return DIAS[d.getUTCDay()] + ' ' + String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0');
+  };
+  // Días corridos entre la liquidación CI y la de 24 hs (1 un día común, 3 un viernes, más si hay feriados).
+  const diasPase = () => {
+    const fer = new Set((ultimo.feriados || []).map((x) => x.fecha));
+    const d = new Date(ultimo.fecha + 'T12:00:00Z'); let n = 0;
+    do { d.setUTCDate(d.getUTCDate() + 1); n++; } while (d.getUTCDay() === 0 || d.getUTCDay() === 6 || fer.has(d.toISOString().slice(0, 10)));
+    return n;
+  };
+  const bloque = (f, extra) => {
+    const out = [];
+    if (extra) out.push(extra);
+    // Precio sin decimales (opera de a $1) y la variación al lado del número.
+    const b = document.createElement('div'); b.className = 'rx-big rx-big--var'; b.textContent = f && f.ultimo ? '$' + F.num(f.ultimo, 0) : '—';
+    const d1 = document.createElement('div'); d1.className = 'rx-sub';
+    if (f && f.variacion != null) {
+      const v = f.variacion / 100, sp = document.createElement('span');
+      sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v); sp.className = 'rx-var-pct ' + (v > 0 ? 'rx-sube' : v < 0 ? 'rx-baja' : '');
+      b.append(sp);
+      d1.textContent = 'rango $' + F.num(f.minimo, 0) + ' – $' + F.num(f.maximo, 0);
+    } else d1.textContent = 'Sin operaciones hoy';
+    const d2 = document.createElement('div'); d2.className = 'rx-sub';
+    d2.textContent = f && f.volumen ? 'Volumen USD ' + Math.round(f.volumen / 1e6).toLocaleString('es-AR') + ' M' : ' ';
+    out.push(b, d1, d2); return out;
+  };
   let ultimo = null;
   const pintar = () => {
     secc.hidden = !!dash.corte; // en días pasados no tiene sentido mostrar lo de hoy
     if (!ultimo) return;
-    cards.replaceChildren(...ITEMS.map(([t, pl, nombre]) => {
-      const f = ultimo.filas.find((x) => x.ticker === t && x.plazo === pl && x.segmento === 'Mayorista');
+    cards.replaceChildren(...ITEMS.map(([t, nombre, plazos]) => {
+      const fila = (pl) => ultimo.filas.find((x) => x.ticker === t && x.plazo === pl && x.segmento === 'Mayorista');
       const c = document.createElement('div'); c.className = 'rx-card';
       const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = nombre;
-      const b = document.createElement('div'); b.className = 'rx-big'; b.textContent = f && f.ultimo ? '$' + F.num(f.ultimo, 2) : '—';
-      const d1 = document.createElement('div'); d1.className = 'rx-sub';
-      if (f && f.variacion != null) {
-        const v = f.variacion / 100, sp = document.createElement('span');
-        sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v); sp.className = v > 0 ? 'rx-sube' : v < 0 ? 'rx-baja' : '';
-        d1.append(sp, ' · rango $' + F.num(f.minimo, 0) + ' – $' + F.num(f.maximo, 0));
-      } else d1.textContent = 'Sin operaciones hoy';
-      const d2 = document.createElement('div'); d2.className = 'rx-sub';
-      d2.textContent = f && f.volumen ? 'Volumen USD ' + Math.round(f.volumen / 1e6).toLocaleString('es-AR') + ' M' : ' ';
-      c.append(a, b, d1, d2); return c;
+      if (plazos.length === 1) { c.append(a, ...bloque(fila(plazos[0]))); return c; }
+      c.classList.add('rx-card--doble');
+      const dual = document.createElement('div'); dual.className = 'rx-dual';
+      plazos.forEach((pl, i) => {
+        if (i === 1) {
+          // Tasa de pase entre CI y 24 hs, en el medio de la línea divisoria.
+          const ci = fila('000'), h24 = fila('001'), dias = diasPase();
+          const pase = ci && h24 && ci.ultimo && h24.ultimo ? h24.ultimo / ci.ultimo - 1 : null;
+          const mid = document.createElement('div'); mid.className = 'rx-pase';
+          const pill = document.createElement('div'); pill.className = 'rx-pase-pill';
+          const t1 = document.createElement('span'); t1.textContent = 'Pase';
+          const t2 = document.createElement('b'); t2.textContent = pase == null ? '—' : 'TNA ' + F.pct2(pase * 365 / dias);
+          const t3 = document.createElement('span'); t3.textContent = pase == null ? '' : F.pct2(pase) + ' · ' + dias + (dias === 1 ? ' día' : ' días');
+          pill.append(t1, t2, t3); mid.append(pill); dual.append(mid);
+        }
+        const col = document.createElement('div');
+        const lab = document.createElement('div'); lab.className = 'rx-plazo';
+        const nb = document.createElement('b'); nb.textContent = pl === '000' ? 'CI' : '24 hs';
+        lab.append(nb, ' · liquida ' + liquidacion(pl));
+        col.append(...bloque(fila(pl), lab)); dual.append(col);
+      });
+      c.append(a, dual); return c;
     }));
     const t = new Date(ultimo.actualizado);
     const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
@@ -1410,10 +1485,94 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     try {
       const r = await fetch(URL_VIVO + '?t=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status);
-      ultimo = await r.json(); pintar();
-    } catch (e) { estado.textContent = 'Todavía no hay cotizaciones en vivo disponibles.'; }
+      ultimo = await r.json(); pintarTodo();
+    } catch (e) { estado.textContent = 'Todavía no hay cotizaciones en vivo disponibles.'; estadoMercado(); }
   }
+  // Estado del mercado de cambios: de lunes a viernes de 10 a 15 hs, salvo feriados que informa A3.
+  const estadoMercado = () => {
+    const ahora = new Date(), tz = 'America/Argentina/Buenos_Aires';
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(ahora);
+    const dia = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(ahora);
+    const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(ahora).split(':').map(Number);
+    const min = h * 60 + m;
+    const fer = ultimo && Array.isArray(ultimo.feriados) ? ultimo.feriados.find((x) => x.fecha === hoy) : null;
+    let abierto = false, det = '';
+    if (dia === 'Sat' || dia === 'Sun') det = 'fin de semana · abre el lunes a las 10:00';
+    else if (fer) det = 'feriado: ' + fer.nombre;
+    else if (min < 600) det = 'abre hoy a las 10:00';
+    else if (min >= 900) det = 'cerró a las 15:00';
+    else { abierto = true; det = 'cierra a las 15:00'; }
+    const box = document.getElementById('rx-mkt'); if (!box) return;
+    box.className = 'rx-mkt ' + (abierto ? 'abierto' : 'cerrado');
+    document.getElementById('rx-mkt-txt').textContent = abierto ? 'Mercado abierto' : 'Mercado cerrado';
+    document.getElementById('rx-mkt-det').textContent = '· ' + det;
+  };
+  // Gráfico intradiario: cada operación del día, de 10 a 15 hs, en escalones (el precio queda hasta la próxima operación).
+  const SERIES = [
+    { k: 'UST$T-000', label: 'Transferencia CI', color: '#2f6fb5', dash: null },
+    { k: 'UST$T-001', label: 'Transferencia 24 hs', color: '#2f6fb5', dash: '5 4' },
+    { k: 'USMEP-000', label: 'MEP CI', color: '#3f9a5c', dash: null },
+    { k: 'USMEP-001', label: 'MEP 24 hs', color: '#3f9a5c', dash: '5 4' },
+  ];
+  const gAct = new Set(SERIES.map((v) => v.k));
+  const seg = (h) => { const [a, b, c] = h.split(':').map(Number); return a * 3600 + b * 60 + (c || 0); };
+  const hhmm = (t) => String(Math.floor(t / 3600)).padStart(2, '0') + ':' + String(Math.floor(t % 3600 / 60)).padStart(2, '0');
+  const dibujarGraf = () => {
+    const box = document.getElementById('rx-vivo-graf'), el = document.getElementById('rx-vivo-chart'), leg = document.getElementById('rx-vivo-leg');
+    const ss = ultimo && ultimo.series ? ultimo.series : null;
+    box.hidden = !ss || !SERIES.some((v) => (ss[v.k] || []).length);
+    if (box.hidden) return;
+    leg.replaceChildren(...SERIES.map((v) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rx-var'; b.setAttribute('aria-pressed', String(gAct.has(v.k)));
+      const sw = document.createElement('i'); sw.style.background = v.dash ? `repeating-linear-gradient(90deg, ${v.color} 0 4px, transparent 4px 7px)` : v.color;
+      b.append(sw, document.createTextNode(v.label + ' (' + (ss[v.k] || []).length + ')'));
+      b.addEventListener('click', () => { if (gAct.has(v.k)) gAct.delete(v.k); else gAct.add(v.k); dibujarGraf(); });
+      return b;
+    }));
+    const nota = document.createElement('span'); nota.className = 'rx-var-f'; nota.textContent = 'Entre paréntesis, la cantidad de operaciones · tocá cada una para mostrarla u ocultarla'; leg.append(nota);
+    el.replaceChildren();
+    const W = Math.max(el.clientWidth, 280), H = W < 560 ? 260 : 300, m = { t: 14, r: 16, b: 24, l: 58 };
+    const act = SERIES.filter((v) => gAct.has(v.k)).map((v) => ({ ...v, pts: (ss[v.k] || []).map((p) => ({ t: seg(p[0]), v: p[1], vol: p[2] })) })).filter((v) => v.pts.length);
+    const t0 = 10 * 3600, t1 = 15 * 3600;
+    const x = d3.scaleLinear().domain([t0, t1]).range([m.l, W - m.r]);
+    const vals = act.flatMap((v) => v.pts.map((p) => p.v));
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img')
+      .attr('aria-label', 'Precio de cada operación del día en A3: ' + act.map((v) => v.label).join(', '));
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(d3.range(t0, t1 + 1, W < 560 ? 3600 : 1800)).tickFormat(hhmm).tickSizeOuter(0))
+      .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+    if (!vals.length) return;
+    const lo = d3.min(vals), hi = d3.max(vals), pad = Math.max(2, (hi - lo) * 0.15);
+    const y = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([H - m.b, m.t]);
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickFormat((v) => '$' + F.num(v, 0)).tickSize(-(W - m.l - m.r)))
+      .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+    act.forEach((v) => {
+      svg.append('path').datum(v.pts).attr('fill', 'none').attr('stroke', v.color).attr('stroke-width', 2).attr('stroke-dasharray', v.dash)
+        .attr('d', d3.line().x((p) => x(p.t)).y((p) => y(p.v)).curve(d3.curveStepAfter));
+      const u = v.pts[v.pts.length - 1];
+      svg.append('circle').attr('cx', x(u.t)).attr('cy', y(u.v)).attr('r', 3.5).attr('fill', v.color);
+    });
+    // Tooltip: el último precio operado de cada serie hasta la hora donde está el mouse.
+    const tip = document.createElement('div'); tip.className = 'rx-tip'; tip.hidden = true; el.append(tip);
+    const guia = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').attr('stroke-dasharray', '3 3').attr('visibility', 'hidden');
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev); const t = x.invert(px);
+        const filas = act.map((v) => { const i = d3.bisector((p) => p.t).right(v.pts, t) - 1; return i >= 0 ? v.label + ': $' + F.num(v.pts[i].v, 0) + ' (' + hhmm(v.pts[i].t) + ')' : null; }).filter(Boolean);
+        if (!filas.length) { tip.hidden = true; guia.attr('visibility', 'hidden'); return; }
+        guia.attr('x1', px).attr('x2', px).attr('visibility', 'visible');
+        tip.replaceChildren(...[hhmm(t) + ' hs', ...filas].map((s, i) => { const d = document.createElement('div'); d.textContent = s; if (!i) d.style.fontWeight = '600'; return d; }));
+        tip.hidden = false;
+        const bx = el.getBoundingClientRect();
+        let left = ev.clientX - bx.left + 12; if (left + tip.offsetWidth > bx.width) left = ev.clientX - bx.left - tip.offsetWidth - 12;
+        tip.style.left = Math.max(0, left) + 'px'; tip.style.top = m.t + 'px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; guia.attr('visibility', 'hidden'); });
+  };
+  let anchoG = 0;
+  window.addEventListener('resize', () => { const w = document.getElementById('rx-vivo-chart').clientWidth; if (w !== anchoG) { anchoG = w; dibujarGraf(); } });
+  const pintarTodo = () => { pintar(); estadoMercado(); dibujarGraf(); };
   window.addEventListener('rx-corte', pintar);
+  setInterval(estadoMercado, 30000);
   cargar(); setInterval(() => { if (!document.hidden) cargar(); }, 60000);
 })();
 </script>
