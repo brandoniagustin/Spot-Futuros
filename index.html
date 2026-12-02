@@ -329,6 +329,12 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     </div>
   </section>
 
+  <section id="rx-vivo">
+    <h2 class="rx-vol-h">Último operado en A3 · mercado de cambios<small>Segmento mayorista · se actualiza cada 5 minutos de 10 a 15 hs</small></h2>
+    <div class="rx-cards" id="rx-vivo-cards"></div>
+    <p class="rx-note" id="rx-vivo-estado" style="text-align:center;margin-top:8px">Cargando cotizaciones…</p>
+  </section>
+
   <section id="rx-precios">
     <h2 class="rx-vol-h">Precios de cierre del dólar<small>A3500 del BCRA, y CCL y MEP implícitos en el AL30 (BYMA, 24 hs)</small></h2>
     <div class="rx-cards" id="rx-cards">
@@ -1367,6 +1373,49 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     el.append(chips);
   });
 }
+</script>
+
+<script>
+(() => {
+  const F = window.rxFmt;
+  const URL_VIVO = 'https://raw.githubusercontent.com/brandoniagustin/Spot-Futuros/vivo/vivo_a3.json';
+  const cards = document.getElementById('rx-vivo-cards'), estado = document.getElementById('rx-vivo-estado'), secc = document.getElementById('rx-vivo');
+  if (!cards) return;
+  const ITEMS = [['UST$T', '000', 'Dólar transferencia · CI'], ['UST$T', '001', 'Dólar transferencia · 24 hs'], ['USMEP', '000', 'Dólar MEP · CI'], ['USMEP', '001', 'Dólar MEP · 24 hs']];
+  let ultimo = null;
+  const pintar = () => {
+    secc.hidden = !!dash.corte; // en días pasados no tiene sentido mostrar lo de hoy
+    if (!ultimo) return;
+    cards.replaceChildren(...ITEMS.map(([t, pl, nombre]) => {
+      const f = ultimo.filas.find((x) => x.ticker === t && x.plazo === pl && x.segmento === 'Mayorista');
+      const c = document.createElement('div'); c.className = 'rx-card';
+      const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = nombre;
+      const b = document.createElement('div'); b.className = 'rx-big'; b.textContent = f && f.ultimo ? '$' + F.num(f.ultimo, 2) : '—';
+      const d1 = document.createElement('div'); d1.className = 'rx-sub';
+      if (f && f.variacion != null) {
+        const v = f.variacion / 100, sp = document.createElement('span');
+        sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v); sp.className = v > 0 ? 'rx-sube' : v < 0 ? 'rx-baja' : '';
+        d1.append(sp, ' · rango $' + F.num(f.minimo, 0) + ' – $' + F.num(f.maximo, 0));
+      } else d1.textContent = 'Sin operaciones hoy';
+      const d2 = document.createElement('div'); d2.className = 'rx-sub';
+      d2.textContent = f && f.volumen ? 'Volumen USD ' + Math.round(f.volumen / 1e6).toLocaleString('es-AR') + ' M' : ' ';
+      c.append(a, b, d1, d2); return c;
+    }));
+    const t = new Date(ultimo.actualizado);
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+    estado.textContent = 'Dato de A3 de las ' + t.toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }) +
+      (ultimo.fecha !== hoy ? ' del ' + F.fecha(ultimo.fecha) : '') + ' · la página lo vuelve a leer cada minuto.';
+  };
+  async function cargar() {
+    try {
+      const r = await fetch(URL_VIVO + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      ultimo = await r.json(); pintar();
+    } catch (e) { estado.textContent = 'Todavía no hay cotizaciones en vivo disponibles.'; }
+  }
+  window.addEventListener('rx-corte', pintar);
+  cargar(); setInterval(() => { if (!document.hidden) cargar(); }, 60000);
+})();
 </script>
 
 
