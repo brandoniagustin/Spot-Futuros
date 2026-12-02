@@ -321,7 +321,11 @@ def main():
     try:
         volumen = leer("volumen_a3", [])
         por_fecha = {r["fecha"]: r for r in volumen}
-        desde = DESDE if not por_fecha else (dt.date.fromisoformat(max(por_fecha)) - dt.timedelta(days=10)).isoformat()
+        # Desde 2025 para el gráfico de la A3500 (la primera vez completa todo lo que falte hacia atrás).
+        if not por_fecha or min(por_fecha) > "2025-01-10":
+            desde = "2025-01-01"
+        else:
+            desde = (dt.date.fromisoformat(max(por_fecha)) - dt.timedelta(days=10)).isoformat()
         nuevos = a3_volumen_forex(desde, hoy_iso)
         por_fecha.update(nuevos)
         guardar("volumen_a3", [por_fecha[f] for f in sorted(por_fecha)])
