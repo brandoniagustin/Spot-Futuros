@@ -14,6 +14,9 @@ import requests
 
 TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 URL = "https://api.marketdata.mae.com.ar/api/mercado/datos/FOR"
+URL_FERIADOS = "https://api.marketdata.mae.com.ar/api/mercado/feriados"
+URL_GRAFICO = "https://api.marketdata.mae.com.ar/api/mercado/datosgrafico"
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 HDR = {"User-Agent": "Mozilla/5.0 (spot-futuros)", "Accept": "application/json",
        "Origin": "https://marketdata.mae.com.ar", "Referer": "https://marketdata.mae.com.ar/forex"}
 
@@ -41,8 +44,37 @@ def main(salida):
             "maximo": x.get("maximo"), "volumen": x.get("volumen"),
         })
     ahora = dt.datetime.now(TZ)
+    # Próximos feriados según A3 (vienen como "7 de diciembre"; se les pone el año que corresponda).
+    feriados = []
+    try:
+        for x in requests.get(URL_FERIADOS, headers=HDR, timeout=30).json():
+            dia, _, mes = str(x.get("date_text", "")).partition(" de ")
+            if mes.strip().lower() in MESES and dia.strip().isdigit():
+                d = dt.date(ahora.year, MESES.index(mes.strip().lower()) + 1, int(dia))
+                if d < ahora.date() - dt.timedelta(days=31):
+                    d = d.replace(year=ahora.year + 1)
+                feriados.append({"fecha": d.isoformat(), "nombre": x.get("tooltip_title_holiday", "Feriado")})
+    except Exception as e:  # noqa: BLE001
+        print(f"Feriados: {e}")
+    # Operaciones del día (precio y monto de cada una) para el gráfico intradiario.
+    # A3 informa la hora local de Buenos Aires como si fuera UTC.
+    series = {}
+    for tk in ("UST$T", "USMEP"):
+        for pl in ("000", "001"):
+            o = {"plazo": pl, "segmento": "M", "moneda": "T", "tipoFecha": "D", "fecha": ahora.date().isoformat(),
+                 "fechaHasta": ahora.date().isoformat(), "tipoNegociacion": "FOR", "codTitulo": tk, "tipoEmision": tk}
+            try:
+                j = requests.get(URL_GRAFICO, params={"oTitulo": json.dumps(o, separators=(",", ":"))}, headers=HDR, timeout=30).json()
+                vols = j.get("volumenes") or []
+                series[f"{tk}-{pl}"] = [
+                    [dt.datetime.fromtimestamp(p["time"], dt.timezone.utc).strftime("%H:%M:%S"), p["value"],
+                     round((vols[i].get("value") or 0) / 1e6, 2) if i < len(vols) else None]
+                    for i, p in enumerate(j.get("precios") or []) if p.get("value") is not None]
+            except Exception as e:  # noqa: BLE001
+                print(f"Gráfico {tk} {pl}: {e}")
     with open(salida, "w", encoding="utf-8") as f:
-        json.dump({"actualizado": ahora.isoformat(timespec="seconds"), "fecha": ahora.date().isoformat(), "filas": filas},
+        json.dump({"actualizado": ahora.isoformat(timespec="seconds"), "fecha": ahora.date().isoformat(), "filas": filas,
+                   "feriados": feriados, "series": series},
                   f, ensure_ascii=False, separators=(",", ":"))
     print(f"{len(filas)} filas · {ahora:%H:%M:%S}")
 
