@@ -63,6 +63,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   .rx-cards { grid-template-columns: 1fr !important; gap: 10px !important; }
   .rx-cards .rx-card { padding: 10px 12px !important; }
   .rx-cards .rx-card--doble { grid-column: auto !important; }
+  #rx-vivo-cards .rx-card--doble { grid-column: auto !important; }
+  .rx-a35-det { text-align: center !important; }
   .rx-dual .rx-big { font-size: 22px !important; }
   .rx-dual { grid-template-columns: 1fr 1fr !important; }
   .rx-dual > div:last-child { border-left: 1px solid var(--color-border, rgba(127,127,127,.25)); }
@@ -261,6 +263,11 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-cards .rx-big { font-size: 28px; margin: 4px 0; }
 .rx-cards .rx-sub { font-variant-numeric: tabular-nums; }
 .rx-cards .rx-card--doble { grid-column: span 2; }
+#rx-vivo-cards { grid-template-columns: 1fr 1fr; }
+#rx-vivo-cards .rx-card--doble { grid-column: auto; }
+#rx-vivo-cards .rx-card--a35 { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: 10px 28px; flex-wrap: wrap; padding: 12px 18px; }
+#rx-vivo-cards .rx-card--a35 .rx-big { margin: 0; }
+.rx-a35-det { text-align: left; }
 .rx-dual { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 6px; }
 .rx-pase { position: relative; display: flex; align-items: center; justify-content: center; }
 .rx-pase::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--color-border, rgba(127,127,127,.25)); }
@@ -329,28 +336,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </div>
   </div>
 
-  <div class="rx-seg-h" id="seg-spot"><div><h2>Mercado spot</h2><span>Volumen operado, dólar oficial, CCL y MEP</span></div></div>
-  <section id="rx-vol">
-    <h2 class="rx-vol-h">Volumen operado en A3 · mercado de cambios<small>Segmento mayorista, todos los plazos de liquidación, en millones de USD</small></h2>
-    <div class="rx-cards">
-      <div class="rx-card" id="card-vol-transf">
-        <div class="rx-label">Dólar transferencia (UST$T)</div>
-        <div class="rx-big" data-draw="vol-transf" data-source="volhoy" data-field="transferencia" data-row="0">—</div>
-        <div class="rx-sub" data-draw="vol-transf-delta" data-source="volhoy" data-field="varTransferencia" data-row="0">&nbsp;</div>
-      </div>
-      <div class="rx-card" id="card-vol-mep">
-        <div class="rx-label">Dólar MEP (USMEP)</div>
-        <div class="rx-big" data-draw="vol-mep" data-source="volhoy" data-field="mep" data-row="0">—</div>
-        <div class="rx-sub" data-draw="vol-mep-delta" data-source="volhoy" data-field="varMep" data-row="0">&nbsp;</div>
-      </div>
-      <div class="rx-card" id="card-vol-total">
-        <div class="rx-label">Total</div>
-        <div class="rx-big" data-draw="vol-total" data-source="volhoy" data-field="total" data-row="0">—</div>
-        <div class="rx-sub" data-draw="vol-total-delta" data-source="volhoy" data-field="varTotal" data-row="0">&nbsp;</div>
-      </div>
-    </div>
-  </section>
-
+  <div class="rx-seg-h" id="seg-spot"><div><h2>Mercado spot</h2><span>Último operado en A3, dólar oficial, CCL y MEP</span></div></div>
   <section id="rx-vivo">
     <h2 class="rx-vol-h">Último operado en A3 · mercado de cambios<small>Segmento mayorista · se actualiza cada 5 minutos de 10 a 15 hs</small></h2>
     <div class="rx-mkt" id="rx-mkt"><span class="rx-mkt-dot"></span><b id="rx-mkt-txt">—</b><span id="rx-mkt-det"></span></div>
@@ -390,7 +376,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 
   <section class="rx-card" id="rx-a3500-ccl">
     <h2 class="rx-h">A3500, CCL y MEP, últimos 12 meses</h2>
-    <div class="rx-spark" data-draw="mes-chart" data-source="a3500 cclmes mepmes brecha canje"></div>
+    <div class="rx-spark" data-draw="mes-chart" data-source="a3500 cclmes mepmes"></div>
     <div class="rx-firma">Agustín Brandoni · @brandoniagustin</div>
   </section>
 
@@ -786,10 +772,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     ].filter((s) => s.pts.length);
     if (!series.length) { el.textContent = '—'; return; }
     const all = series.flatMap((s) => s.pts);
-    const db = dash.data('brecha');
-    const br = db.status === 'ok' && Array.isArray(db.data) ? db.data.map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r.brecha) })).filter((r) => isFinite(r.v)) : [];
-    const dk = dash.data('canje');
-    const cj = dk.status === 'ok' && Array.isArray(dk.data) ? dk.data.map((r) => ({ fecha: r.fecha, t: new Date(r.fecha + 'T00:00:00Z'), v: Number(r.canje) })).filter((r) => isFinite(r.v)) : [];
+    // La brecha y el canje pasaron a la página de dólar MEP y cable (gráfico "Brechas").
+    const br = [], cj = [];
     const W = Math.max(el.clientWidth, 280), H = br.length ? 400 : 260, m = { t: 22, r: br.length ? 52 : 16, b: 22, l: 62 };
     // Con brecha: los dólares arriba y la brecha en una franja abajo, para que no se pisen las etiquetas.
     const split = br.length ? m.t + (H - m.t - m.b) * 0.68 : H - m.b;
@@ -1429,6 +1413,29 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     do { d.setUTCDate(d.getUTCDate() + 1); n++; } while (d.getUTCDay() === 0 || d.getUTCDay() === 6 || fer.has(d.toISOString().slice(0, 10)));
     return n;
   };
+  // A3500 proyectada: VWAP de las operaciones de dólar transferencia (CI y 24 hs) de US$ 500.000 o más,
+  // que es como el BCRA calcula la Com. A 3500 desde 2026.
+  const tarjetaA3500 = () => {
+    const ops = ['UST$T-000', 'UST$T-001'].flatMap((k) => (ultimo.series && ultimo.series[k]) || []).filter((p) => (p[2] || 0) >= 0.5);
+    const vol = ops.reduce((s, p) => s + p[2], 0), vwap = vol ? ops.reduce((s, p) => s + p[1] * p[2], 0) / vol : null;
+    const ant = ultimo.a3500 && ultimo.a3500.anterior, real = ultimo.a3500 && ultimo.a3500.hoy;
+    const c = document.createElement('div'); c.className = 'rx-card rx-card--a35';
+    const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = 'A3500 proyectada al cierre';
+    const b = document.createElement('div'); b.className = 'rx-big rx-big--var'; b.textContent = vwap ? '$' + F.num(vwap, 2) : '—';
+    if (vwap && ant) {
+      const v = vwap / ant.valor - 1, sp = document.createElement('span');
+      sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v); sp.className = 'rx-var-pct ' + (v > 0 ? 'rx-sube' : v < 0 ? 'rx-baja' : '');
+      b.append(sp);
+    }
+    const d1 = document.createElement('div'); d1.className = 'rx-sub';
+    d1.textContent = vwap ? 'VWAP de ' + ops.length + ' operaciones de transferencia (CI y 24 hs)' : 'Sin operaciones todavía';
+    const d2 = document.createElement('div'); d2.className = 'rx-sub';
+    d2.textContent = vwap ? 'Volumen USD ' + Math.round(vol).toLocaleString('es-AR') + ' M' : ' ';
+    const d3 = document.createElement('div'); d3.className = 'rx-sub';
+    d3.textContent = real ? 'Publicada por el BCRA: $' + F.num(real, 4) : ant ? 'A3500 anterior: $' + F.num(ant.valor, 4) + ' (' + F.fecha(ant.fecha) + ')' : ' ';
+    const det = document.createElement('div'); det.className = 'rx-a35-det'; det.append(d1, d2, d3);
+    c.append(a, b, det); return c;
+  };
   const bloque = (f, extra) => {
     const out = [];
     if (extra) out.push(extra);
@@ -1475,7 +1482,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
         col.append(...bloque(fila(pl), lab)); dual.append(col);
       });
       c.append(a, dual); return c;
-    }));
+    }), tarjetaA3500());
     const t = new Date(ultimo.actualizado);
     const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
     estado.textContent = 'Dato de A3 de las ' + t.toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }) +
