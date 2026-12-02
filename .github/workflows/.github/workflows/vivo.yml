@@ -1,0 +1,42 @@
+name: Cotizaciones A3 en vivo
+
+on:
+  schedule:
+    # Cada 5 minutos de 10:00 a 15:10 de Buenos Aires (13 a 18 UTC), de lunes a viernes.
+    # Las corridas de 15:00 a 15:10 toman el cierre del mercado de cambios.
+    - cron: "*/5 13-17 * * 1-5"
+    - cron: "0,5,10 18 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vivo
+  cancel-in-progress: true
+
+jobs:
+  vivo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests
+
+      - name: Bajar último operado de A3
+        run: python scripts/vivo_a3.py /tmp/vivo_a3.json
+
+      - name: Publicar en la rama vivo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --orphan vivo-tmp
+          git rm -rf --quiet . || true
+          cp /tmp/vivo_a3.json vivo_a3.json
+          git add vivo_a3.json
+          git commit -m "Cotizaciones A3 $(TZ=America/Argentina/Buenos_Aires date +%H:%M)"
+          git push -f origin HEAD:vivo
