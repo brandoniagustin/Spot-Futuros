@@ -11,10 +11,14 @@ import time
 from zoneinfo import ZoneInfo
 
 import requests
+import urllib3
+
+urllib3.disable_warnings()  # el certificado del BCRA a veces viene con la cadena incompleta
 
 TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 URL = "https://api.marketdata.mae.com.ar/api/mercado/datos/FOR"
 URL_FERIADOS = "https://api.marketdata.mae.com.ar/api/mercado/feriados"
+URL_BCRA = "https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5"
 URL_GRAFICO = "https://api.marketdata.mae.com.ar/api/mercado/datosgrafico"
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 HDR = {"User-Agent": "Mozilla/5.0 (spot-futuros)", "Accept": "application/json",
@@ -72,9 +76,24 @@ def main(salida):
                     for i, p in enumerate(j.get("precios") or []) if p.get("value") is not None]
             except Exception as e:  # noqa: BLE001
                 print(f"Gráfico {tk} {pl}: {e}")
+    # A3500 del BCRA: la última publicada antes de hoy (base de la variación de la proyección) y la de hoy si ya salió.
+    a3500 = {}
+    try:
+        desde = (ahora.date() - dt.timedelta(days=15)).isoformat()
+        det = requests.get(URL_BCRA, params={"desde": desde, "hasta": ahora.date().isoformat(), "limit": 100},
+                           timeout=30, verify=False).json()["results"][0]["detalle"]
+        det = sorted(det, key=lambda x: x["fecha"])
+        prev = [x for x in det if x["fecha"] < ahora.date().isoformat()]
+        if prev:
+            a3500["anterior"] = {"fecha": prev[-1]["fecha"], "valor": prev[-1]["valor"]}
+        hoy = [x for x in det if x["fecha"] == ahora.date().isoformat()]
+        if hoy:
+            a3500["hoy"] = hoy[-1]["valor"]
+    except Exception as e:  # noqa: BLE001
+        print(f"BCRA: {e}")
     with open(salida, "w", encoding="utf-8") as f:
         json.dump({"actualizado": ahora.isoformat(timespec="seconds"), "fecha": ahora.date().isoformat(), "filas": filas,
-                   "feriados": feriados, "series": series},
+                   "feriados": feriados, "series": series, "a3500": a3500},
                   f, ensure_ascii=False, separators=(",", ":"))
     print(f"{len(filas)} filas · {ahora:%H:%M:%S}")
 
