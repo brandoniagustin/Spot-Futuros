@@ -64,6 +64,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   .rx-cards .rx-card { padding: 10px 12px !important; }
   .rx-cards .rx-card--doble { grid-column: auto !important; }
   #rx-vivo-cards .rx-card--doble { grid-column: auto !important; }
+  #rx-a35-fila .rx-cards { grid-template-columns: 1fr !important; }
   .rx-dual .rx-big { font-size: 22px !important; }
   .rx-dual { grid-template-columns: 1fr 1fr !important; }
   .rx-dual > div:last-child { border-left: 1px solid var(--color-border, rgba(127,127,127,.25)); }
@@ -269,6 +270,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-cards .rx-card--doble { grid-column: span 2; }
 #rx-vivo-cards { grid-template-columns: 1fr 1fr; }
 #rx-vivo-cards .rx-card--doble { grid-column: auto; }
+#rx-a35-fila .rx-cards { grid-template-columns: 2fr 1fr; }
+.rx-espera { display: inline-block; margin-top: 14px; padding: 6px 12px; border-radius: 999px; border: 1px dashed var(--color-border, rgba(127,127,127,.35)); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 
 .rx-dual { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 6px; }
 .rx-pase { position: relative; display: flex; align-items: center; justify-content: center; }
@@ -345,13 +348,13 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   </section>
   <section id="rx-a35-fila">
     <div class="rx-cards">
+      <div id="rx-a35-proy" style="display:contents"></div>
       <div class="rx-card" id="card-spot">
-        <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar de referencia A3500 (BCRA)</div>
+        <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar de referencia A3500 (BCRA)<span data-draw="spot-fecha-tit" data-source="resumen"></span></div>
         <div class="rx-big" data-draw="spot-big" data-source="resumen" data-field="spot" data-row="0">—</div>
         <div class="rx-sub" data-draw="spot-delta" data-source="resumen" data-field="varSpotPct" data-row="0">&nbsp;</div>
         <div class="rx-sub">YTD: <b data-draw="a35-var" data-source="a3500var" data-field="variacion" data-row="0">—</b></div>
       </div>
-      <div id="rx-a35-proy" style="display:contents"></div>
     </div>
   </section>
   <section id="rx-vivo">
@@ -720,7 +723,15 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   dash.draw('fut-oi', (el) => { const r = ft(); el.textContent = r ? contratos(r.interesAbierto) : '—'; });
   dash.draw('fut-oi-delta', (el) => { const r = ft(); delta(el, r && r.fecha, r && r.varInteresAbierto); });
   dash.draw('spot-fecha-sub', (el) => { const r = row(); el.textContent = r && r.fecha ? F.fecha(r.fecha) : '—'; });
-  dash.draw('spot-delta', (el) => { const r = row(); delta(el, r && r.fecha, r && r.varSpotPct); });
+  dash.draw('spot-fecha-tit', (el) => { const r = row(); el.textContent = r && r.fecha ? 'al ' + F.fecha(r.fecha) : ''; });
+  // La fecha va en el título de la tarjeta: acá solo la variación contra la rueda anterior.
+  dash.draw('spot-delta', (el) => {
+    const r = row(), v = r && r.varSpotPct; el.replaceChildren();
+    if (v == null || !isFinite(v)) { el.textContent = '\u00a0'; return; }
+    const sp = document.createElement('span'); sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v);
+    if (v > 0) sp.className = 'rx-sube'; else if (v < 0) sp.className = 'rx-baja';
+    el.append(sp, ' vs rueda anterior');
+  });
   const dh = () => { const d = dash.data('dolarhoy'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
   dash.draw('ccl-delta', (el) => { const r = dh(); delta(el, r && r.fecha, r && r.varCcl); });
   dash.draw('mep-delta', (el) => { const r = dh(); delta(el, r && r.fecha, r && r.varMep); });
@@ -1344,21 +1355,49 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const ops = opsPl(plazo);
     const vol = ops.reduce((s, p) => s + p[2], 0), vwap = vol ? ops.reduce((s, p) => s + p[1] * p[2], 0) / vol : null;
     const ant = ultimo.a3500 && ultimo.a3500.anterior, real = ultimo.a3500 && ultimo.a3500.hoy;
-    const c = document.createElement('div'); c.className = 'rx-card rx-card--a35';
-    const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = 'A3500 proyectada al cierre';
-    const b = document.createElement('div'); b.className = 'rx-big rx-big--var'; b.textContent = vwap ? '$' + F.num(vwap, 2) : '—';
-    if (vwap && ant) {
-      const v = vwap / ant.valor - 1, sp = document.createElement('span');
+    const variacion = (v) => {
+      const sp = document.createElement('span');
       sp.textContent = (v > 0 ? '▲ +' : v < 0 ? '▼ ' : '') + F.pct2(v); sp.className = 'rx-var-pct ' + (v > 0 ? 'rx-sube' : v < 0 ? 'rx-baja' : '');
-      b.append(sp);
+      return sp;
+    };
+    const linea = (txt) => { const d = document.createElement('div'); d.className = 'rx-sub'; d.textContent = txt; return d; };
+    const c = document.createElement('div'); c.className = 'rx-card rx-card--a35';
+    const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = 'A3500 proyectada al cierre del ' + F.fecha(ultimo.fecha);
+    const dual = document.createElement('div'); dual.className = 'rx-dual';
+    // Izquierda: proyección
+    const izq = document.createElement('div');
+    const li = document.createElement('div'); li.className = 'rx-plazo'; li.innerHTML = '<b>Proyectada</b>';
+    const bi = document.createElement('div'); bi.className = 'rx-big rx-big--var'; bi.textContent = vwap ? '$' + F.num(vwap, 2) : '—';
+    if (vwap && ant) bi.append(variacion(vwap / ant.valor - 1));
+    const nota = linea('Calculada según la Com. A 8359 del BCRA'); nota.style.fontStyle = 'italic'; nota.style.marginTop = '4px';
+    nota.title = 'Promedio ponderado por monto de las operaciones de UST$T de USD 500.000 o más, en el plazo de liquidación con mayor volumen del día. El BCRA además excluye las operaciones por pedido de cotización y las de corredores, que no se pueden separar con los datos públicos de A3.';
+    izq.append(li, bi, linea(vwap ? 'VWAP de ' + ops.length + ' operaciones de UST$T ' + (plazo.endsWith('000') ? 'CI' : '24 hs') : 'Sin operaciones todavía'),
+      linea(vwap ? 'Volumen USD ' + Math.round(vol).toLocaleString('es-AR') + ' M' : ' '), nota);
+    // Medio: desvío entre el cierre del BCRA y la proyección
+    const mid = document.createElement('div'); mid.className = 'rx-pase';
+    const pill = document.createElement('div'); pill.className = 'rx-pase-pill';
+    const t1 = document.createElement('span'); t1.textContent = 'Desvío';
+    const t2 = document.createElement('b'), t3 = document.createElement('span');
+    if (real && vwap) {
+      const dif = real - vwap;
+      t2.textContent = (dif > 0 ? '+' : dif < 0 ? '−' : '') + '$' + F.num(Math.abs(dif), 2);
+      t3.textContent = (dif > 0 ? '+' : '') + F.pct2(real / vwap - 1);
+    } else t2.textContent = '—';
+    pill.append(t1, t2, t3); mid.append(pill);
+    // Derecha: cierre publicado por el BCRA
+    const der = document.createElement('div');
+    const ld = document.createElement('div'); ld.className = 'rx-plazo'; ld.innerHTML = '<b>Cierre BCRA</b>';
+    der.append(ld);
+    if (real) {
+      const bd = document.createElement('div'); bd.className = 'rx-big rx-big--var'; bd.textContent = '$' + F.num(real, 2);
+      if (ant) bd.append(variacion(real / ant.valor - 1));
+      der.append(bd, linea('Publicada por el BCRA: $' + F.num(real, 4)));
+    } else {
+      const esp = document.createElement('div'); esp.className = 'rx-espera'; esp.textContent = 'A la espera de la publicación del BCRA';
+      der.append(esp);
     }
-    const d1 = document.createElement('div'); d1.className = 'rx-sub';
-    d1.textContent = vwap ? 'VWAP de ' + ops.length + ' operaciones de transferencia ' + (plazo.endsWith('000') ? 'CI' : '24 hs') : 'Sin operaciones todavía';
-    const d2 = document.createElement('div'); d2.className = 'rx-sub';
-    d2.textContent = vwap ? 'Volumen USD ' + Math.round(vol).toLocaleString('es-AR') + ' M' : ' ';
-    const d3 = document.createElement('div'); d3.className = 'rx-sub';
-    d3.textContent = real ? 'Publicada por el BCRA: $' + F.num(real, 4) : ant ? 'A3500 anterior: $' + F.num(ant.valor, 4) + ' (' + F.fecha(ant.fecha) + ')' : ' ';
-    c.append(a, b, d1, d2, d3); return c;
+    dual.append(izq, mid, der);
+    c.append(a, dual); return c;
   };
   const bloque = (f, extra) => {
     const out = [];
