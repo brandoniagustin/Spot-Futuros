@@ -181,6 +181,109 @@ def a3_volumen_forex(desde, hasta):
     return out
 
 
+# ---------------------------------------------------------------- A3: foto de cada rueda del mercado de cambios
+
+A3_GRAFICO = "https://api.marketdata.mae.com.ar/api/mercado/datosgrafico"
+A3_FERIADOS = "https://api.marketdata.mae.com.ar/api/mercado/feriados"
+MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+MAX_FOTOS_POR_CORRIDA = 300  # tope por corrida (la primera vez completa todo el pasado; tarda unos 10 a 15 minutos)
+
+
+def a3_operaciones(fecha):
+    """Cada operación del día (hora, precio, monto en millones de USD) de UST$T y USMEP, CI y 24 hs, segmento mayorista."""
+    series = {}
+    for tk in ("UST$T", "USMEP"):
+        for pl in ("000", "001"):
+            o = {"plazo": pl, "segmento": "M", "moneda": "T", "tipoFecha": "D", "fecha": fecha, "fechaHasta": fecha,
+                 "tipoNegociacion": "FOR", "codTitulo": tk, "tipoEmision": tk}
+            j = pedir("GET", A3_GRAFICO, params={"oTitulo": json.dumps(o, separators=(",", ":"))},
+                      headers={**MAE_HDR, "Referer": "https://marketdata.mae.com.ar/forex"}).json()
+            vols = j.get("volumenes") or []
+            # A3 informa la hora local de Buenos Aires como si fuera UTC
+            series[f"{tk}-{pl}"] = [
+                [dt.datetime.fromtimestamp(x["time"], dt.timezone.utc).strftime("%H:%M:%S"), x["value"],
+                 round((vols[i].get("value") or 0) / 1e6, 2) if i < len(vols) else None]
+                for i, x in enumerate(j.get("precios") or []) if x.get("value") is not None]
+    return series
+
+
+def a3_feriados(hoy):
+    out = []
+    try:
+        for x in pedir("GET", A3_FERIADOS, headers={**MAE_HDR, "Referer": "https://marketdata.mae.com.ar/forex"}).json():
+            dia, _, mes = str(x.get("date_text", "")).partition(" de ")
+            if mes.strip().lower() in MESES_LARGOS and dia.strip().isdigit():
+                d = dt.date(hoy.year, MESES_LARGOS.index(mes.strip().lower()) + 1, int(dia))
+                if d < hoy - dt.timedelta(days=31):
+                    d = d.replace(year=hoy.year + 1)
+                out.append({"fecha": d.isoformat(), "nombre": x.get("tooltip_title_holiday", "Feriado")})
+    except Exception as e:  # noqa: BLE001
+        log(f"A3 feriados: {e}")
+    return out
+
+
+def foto_rueda(fecha, series, previa, a3500_dia, feriados):
+    """Arma para una rueda pasada lo mismo que publica el seguimiento en vivo (vivo_a3.json)."""
+    filas = []
+    for k, pts in series.items():
+        tk, pl = k.split("-")
+        ant = (previa or {}).get(k) or []
+        ult = pts[-1][1] if pts else None
+        prev = ant[-1][1] if ant else None
+        filas.append({
+            "ticker": tk, "plazo": pl, "segmento": "Mayorista", "ultimo": ult,
+            "variacion": round((ult / prev - 1) * 100, 4) if ult and prev else None,
+            "minimo": min(x[1] for x in pts) if pts else None, "maximo": max(x[1] for x in pts) if pts else None,
+            "volumen": round(sum(x[2] or 0 for x in pts) * 1e6) if pts else None,
+        })
+    return {"actualizado": None, "fecha": fecha, "filas": filas, "feriados": feriados, "series": series, "a3500": a3500_dia}
+
+
+def fotos_ruedas(ruedas, serie_bcra, hoy):
+    """Guarda data/vivo/AAAA-MM-DD.json con el último operado, las operaciones del día y la A3500 de cada rueda,
+    para poder ver días pasados. Rehace siempre las 3 últimas (por si el BCRA publicó tarde)."""
+    carpeta = DATA / "vivo"
+    carpeta.mkdir(exist_ok=True)
+    bcra = dict(serie_bcra)
+    fechas_bcra = sorted(bcra)
+    ruedas = sorted(r for r in ruedas if r >= DESDE)
+    hechas, previa = 0, None
+    feriados_a3 = None
+    for i, f in enumerate(ruedas):
+        archivo = carpeta / f"{f}.json"
+        if archivo.exists() and f not in ruedas[-3:]:
+            previa = None
+            continue
+        if hechas >= MAX_FOTOS_POR_CORRIDA:
+            break
+        if previa is None and i > 0:
+            pa = carpeta / f"{ruedas[i - 1]}.json"
+            previa = json.loads(pa.read_text(encoding="utf-8"))["series"] if pa.exists() else a3_operaciones(ruedas[i - 1])
+        series = a3_operaciones(f)
+        ant_bcra = [x for x in fechas_bcra if x < f]
+        a3500_dia = {}
+        if ant_bcra:
+            a3500_dia["anterior"] = {"fecha": ant_bcra[-1], "valor": bcra[ant_bcra[-1]]}
+        if f in bcra:
+            a3500_dia["hoy"] = bcra[f]
+        # Feriados entre esta rueda y la siguiente (para la fecha de liquidación de 24 hs)
+        if i + 1 < len(ruedas):
+            d, sig, feriados = dt.date.fromisoformat(f) + dt.timedelta(days=1), dt.date.fromisoformat(ruedas[i + 1]), []
+            while d < sig:
+                if d.weekday() < 5:
+                    feriados.append({"fecha": d.isoformat(), "nombre": "Feriado"})
+                d += dt.timedelta(days=1)
+        else:
+            if feriados_a3 is None:
+                feriados_a3 = a3_feriados(hoy)
+            feriados = feriados_a3
+        archivo.write_text(json.dumps(foto_rueda(f, series, previa, a3500_dia, feriados), ensure_ascii=False,
+                                      separators=(",", ":")) + "\n", encoding="utf-8")
+        previa = series
+        hechas += 1
+    return hechas
+
+
 # ---------------------------------------------------------------- BYMA
 
 BYMA = "https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free"
@@ -345,6 +448,16 @@ def main():
                 ccl = leer("ccl", [])
                 estado["byma"] = "error"
                 break
+
+    # Foto de cada rueda del mercado de cambios (para ver días pasados en la página)
+    try:
+        ruedas = [r["fecha"] for r in leer("volumen_a3", []) if (r.get("transferencia") or 0) > 0]
+        n = fotos_ruedas(ruedas, serie_bcra, hoy)
+        estado["fotos"] = "ok"
+        print(f"Fotos de ruedas A3: {n} guardadas")
+    except Exception as e:
+        estado["fotos"] = "error"
+        log(f"Fotos de ruedas A3: {e}")
 
     guardar("historico", historico)
     guardar("a3500", a3500)
