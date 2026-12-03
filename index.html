@@ -1334,10 +1334,14 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     do { d.setUTCDate(d.getUTCDate() + 1); n++; } while (d.getUTCDay() === 0 || d.getUTCDay() === 6 || fer.has(d.toISOString().slice(0, 10)));
     return n;
   };
-  // A3500 proyectada: VWAP de las operaciones de dólar transferencia (CI y 24 hs) de US$ 500.000 o más,
-  // que es como el BCRA calcula la Com. A 3500 desde 2026.
+  // A3500 proyectada según la Com. A 8359 (vigente desde el 02/01/26): promedio ponderado por monto de las operaciones
+  // de dólar transferencia (UST$T) de US$ 500.000 o más, en el plazo de liquidación con mayor volumen del día.
+  // (El BCRA además excluye las operaciones por pedido de cotización y las de corredores, que desde acá no se pueden separar.)
   const tarjetaA3500 = () => {
-    const ops = ['UST$T-000', 'UST$T-001'].flatMap((k) => (ultimo.series && ultimo.series[k]) || []).filter((p) => (p[2] || 0) >= 0.5);
+    const opsPl = (k) => ((ultimo.series && ultimo.series[k]) || []).filter((p) => (p[2] || 0) >= 0.5);
+    const volPl = (k) => opsPl(k).reduce((s, p) => s + p[2], 0);
+    const plazo = volPl('UST$T-001') > volPl('UST$T-000') ? 'UST$T-001' : 'UST$T-000';
+    const ops = opsPl(plazo);
     const vol = ops.reduce((s, p) => s + p[2], 0), vwap = vol ? ops.reduce((s, p) => s + p[1] * p[2], 0) / vol : null;
     const ant = ultimo.a3500 && ultimo.a3500.anterior, real = ultimo.a3500 && ultimo.a3500.hoy;
     const c = document.createElement('div'); c.className = 'rx-card rx-card--a35';
@@ -1349,7 +1353,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       b.append(sp);
     }
     const d1 = document.createElement('div'); d1.className = 'rx-sub';
-    d1.textContent = vwap ? 'VWAP de ' + ops.length + ' operaciones de transferencia (CI y 24 hs)' : 'Sin operaciones todavía';
+    d1.textContent = vwap ? 'VWAP de ' + ops.length + ' operaciones de transferencia ' + (plazo.endsWith('000') ? 'CI' : '24 hs') : 'Sin operaciones todavía';
     const d2 = document.createElement('div'); d2.className = 'rx-sub';
     d2.textContent = vwap ? 'Volumen USD ' + Math.round(vol).toLocaleString('es-AR') + ' M' : ' ';
     const d3 = document.createElement('div'); d3.className = 'rx-sub';
