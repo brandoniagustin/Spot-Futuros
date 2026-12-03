@@ -271,6 +271,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 #rx-vivo-cards { grid-template-columns: 1fr 1fr; }
 #rx-vivo-cards .rx-card--doble { grid-column: auto; }
 #rx-a35-fila .rx-cards { grid-template-columns: 2fr 1fr; }
+#card-spot .rx-label { display: block; }
+#card-spot .rx-label i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+#card-spot .rx-label span { margin-left: .3em; }
 .rx-espera { display: inline-block; margin-top: 14px; padding: 6px 12px; border-radius: 999px; border: 1px dashed var(--color-border, rgba(127,127,127,.35)); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 
 .rx-dual { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 6px; }
@@ -350,10 +353,10 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <div class="rx-cards">
       <div id="rx-a35-proy" style="display:contents"></div>
       <div class="rx-card" id="card-spot">
-        <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar de referencia A3500 (BCRA)<span data-draw="spot-fecha-tit" data-source="resumen"></span></div>
-        <div class="rx-big" data-draw="spot-big" data-source="resumen" data-field="spot" data-row="0">—</div>
-        <div class="rx-sub" data-draw="spot-delta" data-source="resumen" data-field="varSpotPct" data-row="0">&nbsp;</div>
-        <div class="rx-sub">YTD: <b data-draw="a35-var" data-source="a3500var" data-field="variacion" data-row="0">—</b></div>
+        <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar A3500 (BCRA)<span id="spot-fecha-tit"></span></div>
+        <div class="rx-big" id="spot-val">—</div>
+        <div class="rx-sub" id="spot-var">&nbsp;</div>
+        <div class="rx-sub">YTD: <b id="spot-ytd">—</b></div>
       </div>
     </div>
   </section>
@@ -1362,7 +1365,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     };
     const linea = (txt) => { const d = document.createElement('div'); d.className = 'rx-sub'; d.textContent = txt; return d; };
     const c = document.createElement('div'); c.className = 'rx-card rx-card--a35';
-    const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = 'A3500 proyectada al cierre del ' + F.fecha(ultimo.fecha);
+    const a = document.createElement('div'); a.className = 'rx-label'; a.textContent = 'Dólar A3500 al cierre del ' + F.fecha(dash.corte || ultimo.fecha);
     const dual = document.createElement('div'); dual.className = 'rx-dual';
     // Izquierda: proyección
     const izq = document.createElement('div');
@@ -1399,6 +1402,30 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     dual.append(izq, mid, der);
     c.append(a, dual); return c;
   };
+  // Tarjeta de la derecha: la A3500 del BCRA de la rueda anterior a la de la proyectada
+  // (así, cuando ya salió la de hoy, a la izquierda se ve el cierre de hoy y a la derecha el del día anterior).
+  const tarjetaA3500Bcra = () => {
+    const dd = dash.data('a3500d');
+    const rows = dd.status === 'ok' && Array.isArray(dd.data) ? dd.data.filter((r) => isFinite(Number(r.a3500))).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)) : [];
+    const tit = document.getElementById('spot-fecha-tit'), val = document.getElementById('spot-val'), vr = document.getElementById('spot-var'), ytd = document.getElementById('spot-ytd');
+    if (!tit) return;
+    const base = ultimo && ultimo.fecha;
+    const prev = base ? rows.filter((r) => r.fecha < base) : rows;
+    const r = prev[prev.length - 1];
+    if (!r) { tit.textContent = ''; val.textContent = '—'; vr.textContent = '\u00a0'; ytd.textContent = '—'; return; }
+    const v = Number(r.a3500), ant = prev[prev.length - 2];
+    tit.textContent = 'al ' + F.fecha(r.fecha);
+    val.textContent = F.peso(v);
+    vr.replaceChildren();
+    if (ant) {
+      const x = v / Number(ant.a3500) - 1, sp = document.createElement('span');
+      sp.textContent = (x > 0 ? '▲ +' : x < 0 ? '▼ ' : '') + F.pct2(x); if (x > 0) sp.className = 'rx-sube'; else if (x < 0) sp.className = 'rx-baja';
+      vr.append(sp, ' vs rueda anterior');
+    } else vr.textContent = '\u00a0';
+    const dic = prev.filter((x) => x.fecha < r.fecha.slice(0, 4) + '-01-01');
+    window.rxYtd(ytd, dic.length ? v / Number(dic[dic.length - 1].a3500) - 1 : null);
+  };
+  dash.onData(() => tarjetaA3500Bcra());
   const bloque = (f, extra) => {
     const out = [];
     if (extra) out.push(extra);
@@ -1421,6 +1448,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     secc.hidden = !ultimo;
     document.getElementById('rx-mkt').style.display = dash.corte ? 'none' : ''; // el estado del mercado es solo para hoy
     document.getElementById('rx-vivo-head').hidden = !!dash.corte && !ultimo;
+    tarjetaA3500Bcra();
     if (!ultimo) { document.getElementById('rx-a35-proy').replaceChildren(); return; }
     cards.replaceChildren(...ITEMS.map(([t, nombre, plazos]) => {
       const fila = (pl) => ultimo.filas.find((x) => x.ticker === t && x.plazo === pl && x.segmento === 'Mayorista');
