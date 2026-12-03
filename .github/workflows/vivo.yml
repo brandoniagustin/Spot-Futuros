@@ -1,21 +1,19 @@
 name: Cotizaciones A3 en vivo
 
-# Una sola corrida queda prendida toda la rueda y publica el último operado cada 5 minutos,
-# de 10:00 a 15:12 de Buenos Aires. Así no depende de que GitHub dispare un cron cada 5 minutos
-# (los crons frecuentes llegan con demora o directamente se saltean).
+# Queda corriendo siempre, en tandas de 5 horas y media: al terminar cada tanda se vuelve a lanzar sola.
+# Los días hábiles, de 9:55 a 15:12 de Buenos Aires, publica el último operado de A3 cada 5 minutos;
+# el resto del tiempo espera. Así no depende de los horarios programados de GitHub, que llegan con
+# mucha demora o se saltean. Los horarios de abajo son solo un respaldo por si la cadena se corta.
 on:
   schedule:
-    # Arranque a las 9:50 de Buenos Aires (12:50 UTC), de lunes a viernes.
     - cron: "50 12 * * 1-5"
-    # Respaldos por si GitHub demora o saltea el de arranque: si ya hay una corrida prendida, esperan
-    # en fila y cuando les toca terminan enseguida.
-    - cron: "17 13 * * 1-5"
-    - cron: "7 14 * * 1-5"
-    - cron: "7 16 * * 1-5"
+    - cron: "20 13 * * 1-5"
+    - cron: "10 15 * * 1-5"
   workflow_dispatch: {}
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: vivo
@@ -34,7 +32,7 @@ jobs:
 
       - run: pip install requests
 
-      - name: Bajar y publicar el último operado de A3 cada 5 minutos
+      - name: Publicar el último operado cada 5 minutos durante la rueda
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -42,22 +40,30 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           REMOTO="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          FIN=$(TZ=America/Argentina/Buenos_Aires date -d "today 15:12" +%s)
-          while true; do
+          LIMITE=$(( $(date +%s) + 330 * 60 ))   # 5 horas y media por tanda
+          while [ "$(date +%s)" -lt "$LIMITE" ]; do
             INICIO=$(date +%s)
-            if python /tmp/vivo_a3.py /tmp/vivo_a3.json; then
-              rm -rf /tmp/pub && mkdir /tmp/pub && cd /tmp/pub
-              git init -q -b vivo
-              cp /tmp/vivo_a3.json vivo_a3.json
-              git add vivo_a3.json
-              git commit -q -m "Cotizaciones A3 $(TZ=America/Argentina/Buenos_Aires date +%H:%M)"
-              git push -q -f "$REMOTO" vivo || echo "No se pudo publicar esta vez."
-              cd "$GITHUB_WORKSPACE"
-            else
-              echo "A3 no respondió esta vez; se reintenta en la próxima vuelta."
+            DIA=$(TZ=America/Argentina/Buenos_Aires date +%u)          # 1 = lunes ... 7 = domingo
+            HM=$((10#$(TZ=America/Argentina/Buenos_Aires date +%H%M)))  # hora y minutos, ej. 1030
+            if [ "$DIA" -le 5 ] && [ "$HM" -ge 955 ] && [ "$HM" -le 1512 ]; then
+              if python /tmp/vivo_a3.py /tmp/vivo_a3.json; then
+                rm -rf /tmp/pub && mkdir /tmp/pub && cd /tmp/pub
+                git init -q -b vivo
+                cp /tmp/vivo_a3.json vivo_a3.json
+                git add vivo_a3.json
+                git commit -q -m "Cotizaciones A3 $(TZ=America/Argentina/Buenos_Aires date +%H:%M)"
+                git push -q -f "$REMOTO" vivo || echo "No se pudo publicar esta vez."
+                cd "$GITHUB_WORKSPACE"
+              else
+                echo "A3 no respondió esta vez; se reintenta en la próxima vuelta."
+              fi
             fi
-            AHORA=$(date +%s)
-            [ "$AHORA" -ge "$FIN" ] && break
-            ESPERA=$(( 300 - (AHORA - INICIO) ))
+            ESPERA=$(( 300 - ($(date +%s) - INICIO) ))
             [ "$ESPERA" -gt 0 ] && sleep "$ESPERA"
           done
+
+      - name: Lanzar la próxima tanda
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run vivo.yml --ref "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}"
