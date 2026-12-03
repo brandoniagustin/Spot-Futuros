@@ -1415,11 +1415,13 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     d2.textContent = f && f.volumen ? 'Volumen USD ' + Math.round(f.volumen / 1e6).toLocaleString('es-AR') + ' M' : ' ';
     out.push(b, d1, d2); return out;
   };
-  let ultimo = null;
+  // 'ultimo' es lo que se muestra: lo de hoy (enVivo) o, si se eligió una fecha pasada, la foto de esa rueda (data/vivo/AAAA-MM-DD.json).
+  let ultimo = null, enVivo = null;
   const pintar = () => {
-    secc.hidden = !!dash.corte; // en días pasados no tiene sentido mostrar lo de hoy
-    document.getElementById('rx-vivo-head').hidden = !!dash.corte;
-    if (!ultimo) return;
+    secc.hidden = !ultimo;
+    document.getElementById('rx-mkt').style.display = dash.corte ? 'none' : ''; // el estado del mercado es solo para hoy
+    document.getElementById('rx-vivo-head').hidden = !!dash.corte && !ultimo;
+    if (!ultimo) { document.getElementById('rx-a35-proy').replaceChildren(); return; }
     cards.replaceChildren(...ITEMS.map(([t, nombre, plazos]) => {
       const fila = (pl) => ultimo.filas.find((x) => x.ticker === t && x.plazo === pl && x.segmento === 'Mayorista');
       const c = document.createElement('div'); c.className = 'rx-card';
@@ -1447,7 +1449,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       });
       c.append(a, dual); return c;
     }));
-    document.getElementById('rx-a35-proy').replaceChildren(dash.corte ? '' : tarjetaA3500());
+    document.getElementById('rx-a35-proy').replaceChildren(tarjetaA3500());
+    if (dash.corte) { estado.textContent = 'Cierre de la rueda del ' + F.fecha(ultimo.fecha) + ' en A3.'; return; }
     const t = new Date(ultimo.actualizado);
     const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
     estado.textContent = 'Dato de A3 de las ' + t.toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }) +
@@ -1457,8 +1460,22 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     try {
       const r = await fetch(URL_VIVO + '?t=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status);
-      ultimo = await r.json(); pintarTodo();
-    } catch (e) { estado.textContent = 'Todavía no hay cotizaciones en vivo disponibles.'; estadoMercado(); }
+      enVivo = await r.json();
+      if (!dash.corte) { ultimo = enVivo; pintarTodo(); }
+    } catch (e) { if (!dash.corte) { estado.textContent = 'Todavía no hay cotizaciones en vivo disponibles.'; estadoMercado(); } }
+  }
+  // Al elegir una fecha pasada se carga la foto de esa rueda; al volver a la última rueda, lo de hoy.
+  async function cambiarFecha() {
+    if (!dash.corte) { ultimo = enVivo; pintarTodo(); return; }
+    const f = dash.corte;
+    try {
+      const r = await fetch('data/vivo/' + f + '.json?v=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      if (dash.corte === f) { ultimo = j; pintarTodo(); }
+    } catch (e) {
+      if (dash.corte === f) { ultimo = null; pintarTodo(); }
+    }
   }
   // Estado del mercado de cambios: de lunes a viernes de 10 a 15 hs, salvo feriados que informa A3.
   const estadoMercado = () => {
@@ -1474,7 +1491,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     else if (min < 600) det = 'abre hoy a las 10:00';
     else if (min >= 900) det = 'cerró a las 15:00';
     else { abierto = true; det = 'cierra a las 15:00'; }
-    const box = document.getElementById('rx-mkt'); if (!box) return;
+    const box = document.getElementById('rx-mkt'); if (!box || dash.corte) return;
     box.className = 'rx-mkt ' + (abierto ? 'abierto' : 'cerrado');
     document.getElementById('rx-mkt-txt').textContent = abierto ? 'Mercado abierto' : 'Mercado cerrado';
     document.getElementById('rx-mkt-det').textContent = '· ' + det;
@@ -1543,8 +1560,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   let anchoG = 0;
   window.addEventListener('resize', () => { const w = document.getElementById('rx-vivo-chart').clientWidth; if (w !== anchoG) { anchoG = w; dibujarGraf(); } });
   const pintarTodo = () => { pintar(); estadoMercado(); dibujarGraf(); };
-  window.addEventListener('rx-corte', pintar);
+  window.addEventListener('rx-corte', cambiarFecha);
   setInterval(estadoMercado, 30000);
+  if (dash.corte) cambiarFecha();
   cargar(); setInterval(() => { if (!document.hidden) cargar(); }, 60000);
 })();
 </script>
