@@ -1,7 +1,8 @@
 name: Cotizaciones A3 en vivo
 
 # Queda corriendo siempre, en tandas de 5 horas y media: al terminar cada tanda se vuelve a lanzar sola.
-# Los días hábiles, de 9:55 a 15:12 de Buenos Aires, publica el último operado de A3 cada 5 minutos;
+# Los días hábiles, de 9:55 a 19:00 de Buenos Aires, publica el último operado de A3 cada 5 minutos
+# (después de las 15 sigue para traer la A3500 del día apenas la publica el BCRA);
 # el resto del tiempo espera. Así no depende de los horarios programados de GitHub, que llegan con
 # mucha demora o se saltean. Los horarios de abajo son solo un respaldo por si la cadena se corta.
 on:
@@ -45,7 +46,7 @@ jobs:
             INICIO=$(date +%s)
             DIA=$(TZ=America/Argentina/Buenos_Aires date +%u)          # 1 = lunes ... 7 = domingo
             HM=$((10#$(TZ=America/Argentina/Buenos_Aires date +%H%M)))  # hora y minutos, ej. 1030
-            if [ "$DIA" -le 5 ] && [ "$HM" -ge 955 ] && [ "$HM" -le 1512 ]; then
+            if [ "$DIA" -le 5 ] && [ "$HM" -ge 955 ] && [ "$HM" -le 1900 ]; then
               if python /tmp/vivo_a3.py /tmp/vivo_a3.json; then
                 rm -rf /tmp/pub && mkdir /tmp/pub && cd /tmp/pub
                 git init -q -b vivo
