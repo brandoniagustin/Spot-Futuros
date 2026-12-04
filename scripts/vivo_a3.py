@@ -91,6 +91,10 @@ def main(salida):
             a3500["hoy"] = hoy[-1]["valor"]
     except Exception as e:  # noqa: BLE001
         print(f"BCRA: {e}")
+    # En feriados A3 sigue devolviendo la última rueda: no se publica nada para no mostrarla como del día.
+    if any(x["fecha"] == ahora.date().isoformat() for x in feriados):
+        print(f"Hoy es feriado ({ahora.date()}): no se publica.")
+        sys.exit(3)
     with open(salida, "w", encoding="utf-8") as f:
         json.dump({"actualizado": ahora.isoformat(timespec="seconds"), "fecha": ahora.date().isoformat(), "filas": filas,
                    "feriados": feriados, "series": series, "a3500": a3500},
