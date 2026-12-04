@@ -1,12 +1,6 @@
 <!DOCTYPE html>
 <html lang="es-AR">
 <head>
-  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-T9QJNMK9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mercadocambiariospotyfuturos</title>
@@ -330,7 +324,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-heatscale i { width: 140px; height: 8px; border-radius: 4px; display: inline-block; }
 .rx-spark { position: relative; min-height: 120px; margin-top: var(--cds-gap-sm); }
 .rx-spark svg { display: block; width: 100%; }
-.rx-aviso { margin: var(--cds-gap-sm) auto 0; max-width: 70ch; text-align: center; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-xs) var(--cds-pad-sm); }
+.rx-aviso-prov:not([hidden]) { display: block; }
+.rx-aviso, .rx-aviso-prov { margin: var(--cds-gap-sm) auto 0; max-width: 70ch; text-align: center; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-xs) var(--cds-pad-sm); }
 .rx-spark text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
 </style>
 
@@ -341,6 +336,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <p class="rx-leyenda">La información es de carácter informativo y no constituye una recomendación de inversión. · <span class="rx-leyenda-autor">Autor: @brandoniagustin</span></p>
     <span data-draw="lead-pick"></span>
     <p class="rx-aviso" id="rx-aviso" hidden=""><b>Atención:</b> A3 todavía no publicó los precios de ajuste de hoy. Los precios y tasas que se muestran corresponden a la rueda anterior (<b data-draw="aviso-fecha" data-source="resumen" data-field="fecha" data-row="0">—</b>).</p>
+    <p class="rx-aviso-prov" id="rx-aviso-prov" hidden><b>Atención:</b> el BCRA todavía no publicó la A3500 del <b id="rx-aviso-prov-f">—</b>. Las tasas de los futuros de ese día se calculan con la A3500 proyectada y se corrigen solas cuando salga la oficial.</p>
   </header>
   <div class="rx-fecha" id="rx-fecha">
     <label for="rx-fecha-in">Ver el informe al cierre del</label>
@@ -950,6 +946,11 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const habil = !['Sat', 'Sun'].includes(dia);
     const atrasado = !dash.corte && !!(r && r.fecha && habil && r.fecha < hoy);
     document.querySelectorAll('.rx-aviso').forEach((n) => { n.hidden = !atrasado; });
+    // Rueda calculada con la A3500 proyectada porque el BCRA todavía no publicó la oficial
+    const dh = dash.data('historico');
+    const prov = r && r.fecha && dh.status === 'ok' && Array.isArray(dh.data) && dh.data.some((x) => x.fecha === r.fecha && x.spotProvisorio);
+    document.getElementById('rx-aviso-prov').hidden = !prov;
+    if (prov) document.getElementById('rx-aviso-prov-f').textContent = F.fecha(r.fecha);
     el.textContent = '';
   });
 
