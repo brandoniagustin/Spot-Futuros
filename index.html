@@ -1430,6 +1430,12 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   const tarjetaA3500Bcra = () => {
     const dd = dash.data('a3500d');
     const rows = dd.status === 'ok' && Array.isArray(dd.data) ? dd.data.filter((r) => isFinite(Number(r.a3500))).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)) : [];
+    // El seguimiento en vivo consulta al BCRA cada 5 minutos: si trae una A3500 más nueva que la del archivo diario, se suma.
+    const extra = ultimo && ultimo.a3500 ? [ultimo.a3500.anterior, ultimo.a3500.hoy != null ? { fecha: ultimo.fecha, valor: ultimo.a3500.hoy } : null] : [];
+    extra.filter((x) => x && x.fecha && isFinite(Number(x.valor)) && (!dash.corte || x.fecha <= dash.corte)).forEach((x) => {
+      if (!rows.some((r) => r.fecha === x.fecha)) rows.push({ fecha: x.fecha, a3500: Number(x.valor) });
+    });
+    rows.sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
     const tit = document.getElementById('spot-fecha-tit'), val = document.getElementById('spot-val'), vr = document.getElementById('spot-var'), ytd = document.getElementById('spot-ytd');
     if (!tit) return;
     const base = ultimo && ultimo.fecha;
