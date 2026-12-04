@@ -59,6 +59,14 @@ jobs:
                 echo "A3 no respondió esta vez; se reintenta en la próxima vuelta."
               fi
             fi
+            # Dispara "Actualizar datos" a las 17:20, 19:20 y 21:20 de los días hábiles, sin depender de los
+            # horarios programados de GitHub (que llegan con mucha demora).
+            for H in 1720 1920 2120; do
+              MARCA="/tmp/actualizar-$(TZ=America/Argentina/Buenos_Aires date +%F)-$H"
+              if [ "$DIA" -le 5 ] && [ "$HM" -ge "$H" ] && [ "$HM" -lt $((H + 30)) ] && [ ! -e "$MARCA" ]; then
+                gh workflow run actualizar.yml --ref "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" && touch "$MARCA"
+              fi
+            done
             ESPERA=$(( 300 - ($(date +%s) - INICIO) ))
             [ "$ESPERA" -gt 0 ] && sleep "$ESPERA"
           done
