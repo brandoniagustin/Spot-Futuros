@@ -207,6 +207,18 @@ def a3_operaciones(fecha):
     return series
 
 
+def a3500_proyectada(fecha):
+    """A3500 estimada como la Com. A 8359: VWAP de UST$T (operaciones de USD 500.000 o más) en el plazo de mayor volumen."""
+    series = a3_operaciones(fecha)
+    mejor = None
+    for k in ("UST$T-000", "UST$T-001"):
+        ops = [p for p in series.get(k, []) if (p[2] or 0) >= 0.5]
+        vol = sum(p[2] for p in ops)
+        if vol and (mejor is None or vol > mejor[0]):
+            mejor = (vol, sum(p[1] * p[2] for p in ops) / vol)
+    return mejor[1] if mejor else None
+
+
 def a3_feriados(hoy):
     out = []
     try:
@@ -347,6 +359,12 @@ def main():
 
     # A3: completa todas las ruedas que falten desde diciembre 2025
     try:
+        # Las ruedas guardadas con una A3500 provisoria se rehacen cuando el BCRA publica la oficial.
+        provisorias = {r["fecha"] for r in historico if r.get("spotProvisorio")}
+        oficiales = {f for f, _ in serie_bcra}
+        rehacer = {f for f in provisorias if f in oficiales}
+        if rehacer:
+            historico = [r for r in historico if r["fecha"] not in rehacer]
         cargadas = {r["fecha"] for r in historico}
         desde = DESDE if not cargadas or min(cargadas) > "2025-12-05" else \
             (dt.date.fromisoformat(max(cargadas)) - dt.timedelta(days=10)).isoformat()
@@ -359,9 +377,20 @@ def main():
             if fecha in cargadas or fecha < "2025-12-01":
                 continue
             spot = spot_de.get(fecha)
+            provisorio = False
             if spot is None:
-                sin_spot.append(fecha)
-                continue
+                # El BCRA a veces tarda más de un día en cargar la A3500 en su API. Mientras tanto se usa la
+                # proyectada (Com. A 8359: VWAP de UST$T de USD 500.000 o más en el plazo de mayor volumen),
+                # y la rueda se rehace sola cuando aparece la oficial.
+                try:
+                    spot = a3500_proyectada(fecha)
+                except Exception as e:  # noqa: BLE001
+                    log(f"A3 {fecha}: no se pudo proyectar la A3500 ({e}).")
+                    spot = None
+                if spot is None:
+                    sin_spot.append(fecha)
+                    continue
+                provisorio = True
             previas = [f for f in fechas_bcra if f < fecha]
             spot_ant = spot_de[previas[-1]] if previas else None
             nuevas = []
@@ -371,7 +400,8 @@ def main():
                     continue
                 nuevas.append({"fecha": fecha, "contrato": c, "vencimiento": venc, "precio": f["precio"],
                                "spot": round(spot, 4), "spotAnterior": round(spot_ant, 4) if spot_ant else None,
-                               "interesAbierto": f["interesAbierto"], "volumen": f["volumen"]})
+                               "interesAbierto": f["interesAbierto"], "volumen": f["volumen"],
+                               **({"spotProvisorio": True} if provisorio else {})})
             nuevas.sort(key=lambda r: r["vencimiento"])
             if nuevas and abs(nuevas[0]["precio"] / spot - 1) > 0.25:
                 log(f"A3 {fecha}: precio fuera de rango ({nuevas[0]}), se saltea.")
@@ -384,6 +414,9 @@ def main():
         else:
             estado["a3"] = "sin_datos"
             log("A3: todavía no publicó los precios de ajuste de hoy (o hoy no hubo rueda).")
+        provisorias_hoy = sorted({r["fecha"] for r in historico if r.get("spotProvisorio")})
+        if provisorias_hoy:
+            log(f"A3: el BCRA todavía no publicó la A3500 de {', '.join(provisorias_hoy)}; se usa la proyectada hasta que salga.")
         if sin_spot:
             log(f"A3: sin A3500 del BCRA para {', '.join(sin_spot)}; se reintenta en la próxima corrida.")
         print(f"A3: {len(agregadas)} ruedas agregadas ({agregadas[:1]}…{agregadas[-1:]}).")
