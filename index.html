@@ -253,9 +253,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 .rx-var[aria-pressed="true"] { color: var(--color-fg); border-color: var(--color-fg-muted); }
 .rx-var:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .rx-var-f { width: 100%; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
-.rx-top { position: sticky; top: 0; z-index: 20; background: var(--color-bg); margin: -24px -16px 0; padding: 16px 16px 12px; border-bottom: 1px solid transparent; transition: padding .2s, box-shadow .2s; }
+.rx { overflow-anchor: none; }
+.rx-top { position: sticky; top: 0; z-index: 20; background: var(--color-bg); margin: -24px -16px 0; padding: 16px 16px 12px; border-bottom: 1px solid transparent; transition: box-shadow .2s; }
 .rx-top.rx-top--fijo { padding: 8px 16px 8px; border-bottom-color: var(--color-border-line); box-shadow: 0 4px 12px rgba(0,0,0,.06); }
-.rx-top .rx-title { transition: font-size .2s; }
 .rx-top.rx-top--fijo .rx-title { font-size: 20px; }
 .rx-top.rx-top--fijo .rx-lead, .rx-top.rx-top--fijo .rx-leyenda { display: none; }
 .rx-leyenda-autor { white-space: nowrap; }
@@ -1668,8 +1668,17 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
 (() => {
   const top = document.getElementById('rx-top'); if (!top) return;
   let fijo = false;
-  const chequear = () => { const f = window.scrollY > 60; if (f !== fijo) { fijo = f; top.classList.toggle('rx-top--fijo', f); } };
-  window.addEventListener('scroll', chequear, { passive: true }); chequear();
+  let pend = false;
+  const chequear = () => {
+    pend = false;
+    const y = window.scrollY, f = fijo ? y > 10 : y > 60;
+    if (f === fijo) return;
+    const h0 = top.offsetHeight;
+    fijo = f; top.classList.toggle('rx-top--fijo', f);
+    top.style.marginBottom = f ? (h0 - top.offsetHeight) + 'px' : '';
+  };
+  const alScroll = () => { if (!pend) { pend = true; requestAnimationFrame(chequear); } };
+  window.addEventListener('scroll', alScroll, { passive: true }); chequear();
 })();
 dash._boot();
 </script>
