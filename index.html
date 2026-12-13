@@ -270,7 +270,13 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   .rx-top.rx-top--fijo .rx-fecha label { display: none; }
 }
 .rx-solo-print { display: none; }
-@page { size: A4 portrait; margin: 12mm; }
+@page {
+  size: A4 portrait; margin: 12mm;
+  @top-left { content: "Mercado Cambiario Argentino · Spot y Futuros"; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: bottom; padding-bottom: 2.5mm; }
+  @top-right { content: var(--rx-pdf-fecha, ""); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: bottom; padding-bottom: 2.5mm; }
+  @bottom-left { content: "brandoniagustin.github.io/Spot-Futuros · @brandoniagustin"; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: top; padding-top: 2.5mm; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: top; padding-top: 2.5mm; }
+}
 @media print {
   html, body { background: #fff !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -312,7 +318,10 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 #rx-vivo-cards { grid-template-columns: 1fr 1fr; }
 #rx-vivo-cards .rx-card--doble { grid-column: auto; }
 #rx-a35-fila .rx-cards { grid-template-columns: 2fr 1fr; }
-#card-spot .rx-label { display: block; }
+#card-spot .rx-label { display: inline-block; }
+#card-spot .rx-a35-ant { margin-top: 6px; font-size: var(--cds-font-size-caption); }
+#card-spot .rx-a35-ant b { display: inline-block; font-weight: 600; color: var(--color-fg); }
+#card-spot .rx-a35-ant b::first-letter { text-transform: uppercase; }
 #card-spot .rx-label i { display: inline-block; vertical-align: middle; margin-right: 6px; }
 #card-spot .rx-label span { margin-left: .3em; }
 .rx-espera { display: inline-block; margin-top: 14px; padding: 6px 12px; border-radius: 999px; border: 1px dashed var(--color-border, rgba(127,127,127,.35)); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
@@ -398,7 +407,8 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <div class="rx-cards">
       <div id="rx-a35-proy" style="display:contents"></div>
       <div class="rx-card" id="card-spot">
-        <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar A3500 (BCRA)<span id="spot-fecha-tit"></span></div>
+        <div class="rx-label"><i style="background:#2f6fb5"></i>Dólar A3500 (BCRA)</div>
+        <div class="rx-a35-ant"><b id="spot-fecha-tit"></b></div>
         <div class="rx-big" id="spot-val">—</div>
         <div class="rx-sub" id="spot-var">&nbsp;</div>
         <div class="rx-sub">YTD: <b id="spot-ytd">—</b></div>
@@ -1736,12 +1746,13 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
     if (d) {
       document.title = 'Spot y Futuros - informe al ' + d.split('-').reverse().join('-');
       pf.textContent = 'Informe al cierre del ' + f(d) + (dash.corte ? '' : ' (última rueda)') + ' · brandoniagustin.github.io/Spot-Futuros';
+      html.style.setProperty('--rx-pdf-fecha', JSON.stringify('Informe al cierre del ' + f(d)));
     }
     html.setAttribute('data-theme', 'light'); html.classList.add('rx-imprimiendo'); redibujar(); ajustarSpot();
   });
   window.addEventListener('afterprint', () => {
     if (titulo === null) return;
-    document.title = titulo; titulo = null;
+    document.title = titulo; titulo = null; html.style.removeProperty('--rx-pdf-fecha');
     if (tema === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema);
     spot().forEach((e) => { e.style.zoom = ''; });
     html.classList.remove('rx-imprimiendo'); redibujar();
