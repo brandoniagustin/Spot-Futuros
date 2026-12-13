@@ -270,26 +270,29 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   .rx-top.rx-top--fijo .rx-fecha label { display: none; }
 }
 .rx-solo-print { display: none; }
-.rx-imprimiendo #dash-root { width: 186mm; max-width: none; padding: 0; margin: 0; }
 @page { size: A4 portrait; margin: 12mm; }
 @media print {
   html, body { background: #fff !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  #dash-root { width: auto; max-width: none; padding: 0; margin: 0; }
-  .rx { gap: 14px !important; }
-  .rx-top, .rx-top.rx-top--fijo { position: static; margin: 0 !important; padding: 0 0 4px !important; box-shadow: none; border: 0; background: none; }
-  .rx-top.rx-top--fijo .rx-title { font-size: var(--cds-font-size-title) !important; }
-  .rx-top.rx-top--fijo .rx-lead, .rx-top.rx-top--fijo .rx-leyenda { display: revert; }
-  .rx-fecha, .rx-pdf, .rx-scroll-hint { display: none !important; }
-  .rx-solo-print { display: block; text-align: center; font-size: var(--cds-font-size-body); margin: 6px 0 0; }
-  .rx-card, .rx-seg-h, table { break-inside: avoid; }
-  .rx-seg-h { break-after: avoid; }
-  .rx-tablewrap, .rx-heatwrap { overflow: visible !important; }
-  .rx-table { font-size: 10.5px !important; }
-  .rx-heatwrap table { font-size: 9px !important; border-spacing: 1px; }
-  .rx-heatwrap td { min-width: 0 !important; padding: 3px 2px !important; }
-  .rx-heatwrap th { padding: 2px !important; }
+  #seg-futuros, #rx-heat { break-before: page; }
 }
+.rx-imprimiendo body { background: #fff; }
+.rx-imprimiendo #dash-root { width: 186mm; max-width: none; padding: 0; margin: 0 auto; }
+.rx-imprimiendo .rx { gap: 14px !important; }
+.rx-imprimiendo .rx-top, .rx-imprimiendo .rx-top.rx-top--fijo { position: static; margin: 0 !important; padding: 0 0 4px !important; box-shadow: none; border: 0; background: none; }
+.rx-imprimiendo .rx-top.rx-top--fijo .rx-title { font-size: var(--cds-font-size-title) !important; }
+.rx-imprimiendo .rx-top.rx-top--fijo .rx-lead, .rx-imprimiendo .rx-top.rx-top--fijo .rx-leyenda { display: revert; }
+.rx-imprimiendo .rx-fecha, .rx-imprimiendo .rx-pdf, .rx-imprimiendo .rx-scroll-hint { display: none !important; }
+.rx-imprimiendo .rx-solo-print { display: block; text-align: center; font-size: var(--cds-font-size-body); margin: 6px 0 0; }
+.rx-imprimiendo .rx-card, .rx-imprimiendo .rx-seg-h, .rx-imprimiendo table { break-inside: avoid; }
+.rx-imprimiendo .rx-seg-h { break-after: avoid; }
+.rx-imprimiendo .rx-tablewrap, .rx-imprimiendo .rx-heatwrap { overflow: visible !important; }
+.rx-imprimiendo .rx-table { font-size: 10px !important; }
+.rx-imprimiendo .rx-table th { font-size: 9.5px; white-space: normal; vertical-align: bottom; }
+.rx-imprimiendo .rx-table th, .rx-imprimiendo .rx-table td { padding: 4px 5px !important; }
+.rx-imprimiendo .rx-heatwrap table { font-size: 9px !important; border-spacing: 1px; }
+.rx-imprimiendo .rx-heatwrap td { min-width: 0 !important; padding: 3px 2px !important; }
+.rx-imprimiendo .rx-heatwrap th { padding: 2px !important; }
 .rx-seg-h { display: flex; align-items: center; gap: 18px; text-align: center; margin-top: 14px; }
 .rx-seg-h::before, .rx-seg-h::after { content: ""; flex: 1; height: 2px; background: var(--color-fg); }
 .rx-seg-h > div { flex: none; max-width: 70%; }
@@ -1709,6 +1712,23 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
   const html = document.documentElement; let titulo = null, tema = null;
   const f = (s) => s.split('-').reverse().join('/');
   const redibujar = () => { dash.redraw(); window.dispatchEvent(new Event('resize')); };
+  // Hoja 1: mercado spot. Hoja 2: futuros hasta la curva. Cada bloque se achica lo justo para entrar en una A4.
+  const hojas = [['rx-top', 'seg-spot', 'rx-vivo-head', 'rx-a35-fila', 'rx-vivo', 'rx-a3500-ccl'], ['seg-futuros', 'rx-futres', 'rx-tabla', 'rx-curva']];
+  const bloque = (ids) => ids.map((id) => document.getElementById(id)).filter((e) => e && e.getClientRects().length);
+  const spot = () => hojas.flatMap(bloque);
+  const ajustarSpot = () => hojas.forEach((ids) => ajustarHoja(bloque(ids)));
+  const ajustarHoja = (els) => {
+    if (!els.length) return;
+    const gap = (parseFloat(getComputedStyle(els[0].parentElement).rowGap) || 0) * (els.length - 1);
+    const hoja = 273 * 96 / 25.4 - 16;
+    let z = 1;
+    for (let i = 0; i < 3; i++) {
+      const alto = els[els.length - 1].getBoundingClientRect().bottom - els[0].getBoundingClientRect().top - gap;
+      const nz = Math.min(1, z * (hoja - gap) / alto);
+      if (Math.abs(nz - z) < 0.005) break;
+      z = nz; els.forEach((e) => { e.style.zoom = z; }); redibujar();
+    }
+  };
   window.addEventListener('beforeprint', () => {
     if (titulo !== null) return;
     const rs = dash.ruedas(), d = dash.corte || rs[rs.length - 1] || '';
@@ -1717,12 +1737,13 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
       document.title = 'Spot y Futuros - informe al ' + d.split('-').reverse().join('-');
       pf.textContent = 'Informe al cierre del ' + f(d) + (dash.corte ? '' : ' (última rueda)') + ' · brandoniagustin.github.io/Spot-Futuros';
     }
-    html.setAttribute('data-theme', 'light'); html.classList.add('rx-imprimiendo'); redibujar();
+    html.setAttribute('data-theme', 'light'); html.classList.add('rx-imprimiendo'); redibujar(); ajustarSpot();
   });
   window.addEventListener('afterprint', () => {
     if (titulo === null) return;
     document.title = titulo; titulo = null;
     if (tema === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema);
+    spot().forEach((e) => { e.style.zoom = ''; });
     html.classList.remove('rx-imprimiendo'); redibujar();
   });
   b.addEventListener('click', () => window.print());
