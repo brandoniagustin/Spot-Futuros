@@ -3,9 +3,13 @@
 Escribe data/bcra.json con dos series diarias (millones de US$):
   compras:  variación de reservas por compra de divisas (positivo = el BCRA compró, negativo = vendió)
   reservas: reservas internacionales brutas (cifras provisorias)
-El BCRA publica estas series con uno o dos días hábiles de demora respecto del dato que difunde en sus redes.
+El BCRA publica estas series con dos o tres días hábiles de demora respecto del dato que difunde en sus redes.
+Para los días que todavía no están en la serie oficial se agrega un dato "preliminar", tomado de los titulares
+de los diarios (Google Noticias) que replican lo que el BCRA informa al cierre: solo se usa si dos medios
+coinciden en el número (o uno de los medios principales y ningún otro lo contradice). Cuando la serie oficial
+llega a esa fecha, el dato oficial reemplaza al preliminar.
 """
-import json, os, sys
+import json, os, re, sys
 from datetime import date, timedelta
 import requests
 
@@ -38,6 +42,126 @@ def bajar(var):
     return sorted({f: (0 if v is None else round(float(v), 2)) for f, v in filas}.items())
 
 
+# ---------- dato preliminar a partir de los titulares de los diarios ----------
+RSS = "https://news.google.com/rss/search"
+BUSQUEDAS = ["BCRA compró millones reservas when:7d", "Banco Central compró dólares reservas when:7d",
+             "BCRA reservas brutas millones when:7d", "BCRA vendió millones when:7d", "Banco Central no compró dólares when:7d"]
+PRINCIPALES = ["infobae", "la nación", "la nacion", "ámbito", "ambito", "clarín", "clarin", "tn", "el cronista", "iprofesional",
+               "perfil", "bae negocios", "cadena 3", "noticias argentinas", "la voz", "c5n", "dolarhoy", "página 12", "pagina 12"]
+EXTRANJERO = re.compile(r"australia|bolivia|venezuela|\bbcv\b|per[úu]\b|paraguay|uruguay|chile|brasil|m[ée]xico|colombia|fed\b|europeo", re.I)
+MONEDA = r"(?:US\$|USD|U\$S|u\$s|u\$d|U\$D)\s?"
+RE_COMPRA = re.compile(r"(?:BCRA|Banco Central|Central)\b[^.]*?\b(compr[óo]|adquiri[óo]|vendi[óo])\s+(?:otros\s+)?" + MONEDA +
+                       r"([\d.,]+)\s*millones(?!\s+en\s+(?:dos|tres|cuatro|cinco|la semana|el mes|el año|lo que va|\w+\s+ruedas|\w+\s+jornadas))", re.I)
+RE_CERO = re.compile(r"(?:BCRA|Banco Central|Central)\b[^.]*?\b(no compr[óo] (?:d[óo]lares|divisas|reservas)|sin compras? de (?:d[óo]lares|divisas))", re.I)
+RE_RESERVAS = re.compile(r"reservas\b[^.]*?\b(?:llegaron a|subieron a|bajaron a|cayeron a|tocaron|alcanzaron|cerraron en|finalizaron en|treparon a|"
+                         r"se ubicaron en|quedaron en|terminaron en)\s+(?:los\s+|un total de\s+)?" + MONEDA + r"(\d{2}\.\d{3})\s*millones", re.I)
+
+
+def _num(t):
+    t = t.strip(".,")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", t):
+        t = t.replace(".", "")
+    return float(t)
+
+
+def _dia_de(pub):
+    """Fecha de la rueda a la que se refiere una nota, según la hora de publicación en Argentina."""
+    from email.utils import parsedate_to_datetime
+    from datetime import timezone
+    ar = parsedate_to_datetime(pub).astimezone(timezone(timedelta(hours=-3)))
+    if ar.hour >= 16:
+        d = ar.date()
+    elif ar.hour < 9:                      # nota de la madrugada: habla de la rueda anterior
+        d = ar.date() - timedelta(days=1)
+    else:
+        return None                        # a media mañana suelen repasar días anteriores: se descarta
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
+def _titulares():
+    """Devuelve [(pubDate, medio, titulo)]. Con BCRA_RSS_DIR se leen archivos locales (para pruebas)."""
+    textos = []
+    carpeta = os.environ.get("BCRA_RSS_DIR")
+    if carpeta:
+        textos = [open(os.path.join(carpeta, f), encoding="utf-8").read() for f in sorted(os.listdir(carpeta)) if f.endswith(".xml")]
+    else:
+        for q in BUSQUEDAS:
+            try:
+                r = requests.get(RSS, params={"q": q, "hl": "es-419", "gl": "AR", "ceid": "AR:es-419"}, timeout=30,
+                                 headers={"User-Agent": "Mozilla/5.0"})
+                if r.ok:
+                    textos.append(r.text)
+            except Exception as e:
+                print("BCRA prensa: no se pudo leer", q, e)
+    import html
+    vistos, out = set(), []
+    for t in textos:
+        for it in t.split("<item>")[1:]:
+            g = lambda tag: (re.search(r"<%s[^>]*>([\s\S]*?)</%s>" % (tag, tag), it) or [None, ""])[1]
+            tit, pub, src = html.unescape(g("title")), g("pubDate"), html.unescape(g("source"))
+            if not tit or not pub or tit in vistos:
+                continue
+            vistos.add(tit)
+            if src and tit.endswith(" - " + src):
+                tit = tit[: -len(src) - 3]
+            out.append((pub, src.strip(), tit))
+    return out
+
+
+def _elegir(votos):
+    """votos: {valor: set(medios)} -> valor aceptado o None."""
+    if not votos:
+        return None
+    orden = sorted(votos.items(), key=lambda kv: -len(kv[1]))
+    val, medios = orden[0]
+    otros = sum(len(m) for v, m in orden[1:])
+    if len(medios) >= 2 and len(medios) > otros:
+        return val, sorted(medios)
+    if len(medios) == 1 and not otros and any(p == next(iter(medios)).lower() or next(iter(medios)).lower().startswith(p + " ")
+                                              for p in PRINCIPALES):
+        return val, sorted(medios)
+    return None
+
+
+def prensa(doc, viejo):
+    ult_c = doc["compras"][-1][0] if doc["compras"] else ""
+    ult_r = doc["reservas"][-1][0] if doc["reservas"] else ""
+    hoy = date.today().isoformat()
+    votos_c, votos_r = {}, {}
+    for pub, src, tit in _titulares():
+        if EXTRANJERO.search(tit) or not src:
+            continue
+        dia = _dia_de(pub)
+        if not dia or dia > hoy:
+            continue
+        m = RE_COMPRA.search(tit)
+        if m:
+            v = _num(m.group(2)) * (-1 if m.group(1).lower().startswith("vend") else 1)
+            votos_c.setdefault(dia, {}).setdefault(v, set()).add(src)
+        elif RE_CERO.search(tit) and "últimas" not in tit.lower():
+            votos_c.setdefault(dia, {}).setdefault(0.0, set()).add(src)
+        m = RE_RESERVAS.search(tit)
+        if m:
+            votos_r.setdefault(dia, {}).setdefault(_num(m.group(1)), set()).add(src)
+    prev = (viejo or {}).get("preliminar") or {}
+    pre = {}
+    for nombre, votos, ult in (("compras", votos_c, ult_c), ("reservas", votos_r, ult_r)):
+        filas = {f: [v, m] for f, v, m in prev.get(nombre, []) if f > ult}    # se conservan los ya detectados
+        for dia, vv in votos.items():
+            if dia <= ult:
+                continue
+            e = _elegir(vv)
+            if e:
+                filas[dia] = [e[0], e[1]]
+        pre[nombre] = [[f, v, m] for f, (v, m) in sorted(filas.items())]
+        print(f"BCRA prensa {nombre}: {pre[nombre]}")
+    return pre
+
+
 def main():
     doc = {"fuente": "BCRA, API de estadísticas monetarias (variables 1 y 78)"}
     for nombre, var in SERIES.items():
@@ -50,7 +174,12 @@ def main():
     if os.path.exists(ruta):
         with open(ruta, encoding="utf-8") as f:
             viejo = json.load(f)
-    if viejo and viejo.get("reservas") == doc["reservas"] and viejo.get("compras") == doc["compras"]:
+    try:
+        doc["preliminar"] = prensa(doc, viejo)
+    except Exception as e:                      # si falla la lectura de los diarios queda solo el dato oficial
+        print("BCRA prensa: error", e)
+        doc["preliminar"] = (viejo or {}).get("preliminar") or {}
+    if viejo and all(viejo.get(k) == doc[k] for k in ("reservas", "compras", "preliminar")):
         print("BCRA: sin cambios")
         return
     from datetime import datetime, timezone
