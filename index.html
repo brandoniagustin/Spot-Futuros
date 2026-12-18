@@ -478,6 +478,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
 #rx-bcra .bc-k span{display:block;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
 #rx-bcra .bc-k b{display:block;font-family:var(--font-anthropic-serif);font-weight:400;font-size:24px;margin:2px 0;color:var(--color-fg)}
 #rx-bcra .bc-k small{font-size:12px;color:var(--color-fg-muted)}
+#rx-bcra .bc-pre{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:999px;border:1px solid var(--color-border-line);color:var(--color-fg-muted);margin-left:4px}
 #rx-bcra .bc-up{color:var(--color-ok)!important} #rx-bcra .bc-dn{color:var(--color-bad)!important}
 #rx-bcra .bc-per{display:flex;justify-content:center;gap:6px;margin:0 0 8px}
 #rx-bcra .bc-per button{font:inherit;font-size:var(--cds-font-size-caption);padding:4px 11px;border:1px solid var(--color-border-line);background:var(--color-panel);color:var(--color-fg);border-radius:999px;cursor:pointer}
@@ -502,7 +503,11 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   function corte(){ const v=($("#rx-fecha-in")||{}).value; return v||"9999"; }
   function pintar(){
     if(!D||!D.reservas||!D.reservas.length){ $("#bc-kpis").innerHTML='<div class="rx-note">No se pudieron leer los datos del BCRA.</div>'; return; }
-    const lim=corte(), R=D.reservas.filter(x=>x[0]<=lim), C=(D.compras||[]).filter(x=>x[0]<=lim);
+    // dato oficial + preliminar (titulares de los diarios) para los días que el BCRA todavía no cargó
+    const P=D.preliminar||{}, PRE=new Set();
+    const unir=(of,pr)=>{ const u=of.length?of[of.length-1][0]:""; const ex=(pr||[]).filter(x=>x[0]>u).map(x=>{ PRE.add(x[0]+"|"+(of===D.reservas?"r":"c")); return [x[0],x[1]]; }); return of.concat(ex); };
+    const esPre=(f,t)=>PRE.has(f+"|"+t);
+    const lim=corte(), R=unir(D.reservas,P.reservas).filter(x=>x[0]<=lim), C=unir(D.compras||[],P.compras).filter(x=>x[0]<=lim);
     if(!R.length) return;
     const ur=R.at(-1), pr=R.at(-2)||ur, uc=C.at(-1)||[ur[0],0];
     const mes=uc[0].slice(0,7), anio=uc[0].slice(0,4);
@@ -510,15 +515,15 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     const sg=v=>(v>0?"+":v<0?"−":"")+"US$ "+nf(Math.abs(v),v%1&&Math.abs(v)<100?1:0)+" M", cl=v=>v>0?"bc-up":v<0?"bc-dn":"";
     const verbo=uc[1]>0?"compró":uc[1]<0?"vendió":"no compró ni vendió";
     $("#bc-kpis").innerHTML=
-      `<div class="bc-k"><span>Último dato · ${dm(uc[0])}</span><b class="${cl(uc[1])}">${uc[1]?sg(uc[1]):"US$ 0"}</b><small>el BCRA ${verbo}</small></div>`+
+      `<div class="bc-k"><span>Último dato · ${dm(uc[0])}${esPre(uc[0],"c")?' <em class="bc-pre">preliminar</em>':""}</span><b class="${cl(uc[1])}">${uc[1]?sg(uc[1]):"US$ 0"}</b><small>el BCRA ${verbo}</small></div>`+
       `<div class="bc-k"><span>Acumulado del mes</span><b class="${cl(acM)}">${sg(acM)}</b><small>compras netas</small></div>`+
       `<div class="bc-k"><span>Acumulado ${anio}</span><b class="${cl(acA)}">${sg(acA)}</b><small>compras netas</small></div>`+
-      `<div class="bc-k"><span>Reservas brutas · ${dm(ur[0])}</span><b>US$ ${nf(ur[1])} M</b><small class="${cl(ur[1]-pr[1])}">${ur[1]-pr[1]>=0?"+":"−"}US$ ${nf(Math.abs(ur[1]-pr[1]))} M vs día anterior</small></div>`;
+      `<div class="bc-k"><span>Reservas brutas · ${dm(ur[0])}${esPre(ur[0],"r")?' <em class="bc-pre">preliminar</em>':""}</span><b>US$ ${nf(ur[1])} M</b><small class="${cl(ur[1]-pr[1])}">${ur[1]-pr[1]>=0?"+":"−"}US$ ${nf(Math.abs(ur[1]-pr[1]))} M vs ${dm(pr[0]).slice(0,5)}</small></div>`;
     // gráfico: barras de compras diarias y línea de reservas
-    const fechas=R.slice(-per).map(x=>x[0]), mC=new Map(C), mR=new Map(R);
+    const todas=[...new Set(R.map(x=>x[0]).concat(C.map(x=>x[0])))].sort(), fechas=todas.slice(-per), mC=new Map(C), mR=new Map(R);
     const W=1000,H=240,pl=48,pr2=62,pt=12,pb=26, n=fechas.length, bw=(W-pl-pr2)/n;
-    const cv=fechas.map(f=>mC.get(f)||0), rv=fechas.map(f=>mR.get(f));
-    const cmx=Math.max(1,...cv.map(Math.abs)), rmn=Math.min(...rv), rmx=Math.max(...rv), rr=(rmx-rmn)||1;
+    const cv=fechas.map(f=>mC.get(f)||0), rv=fechas.map(f=>mR.get(f)), rok=rv.filter(v=>v!=null);
+    const cmx=Math.max(1,...cv.map(Math.abs)), rmn=Math.min(...rok), rmx=Math.max(...rok), rr=(rmx-rmn)||1;
     const y0=pt+(H-pt-pb)/2, yc=v=>y0-v/cmx*(H-pt-pb)/2, yr=v=>pt+(1-(v-rmn)/rr)*(H-pt-pb);
     const x=i=>pl+i*bw+bw/2;
     const marcas=[]; let ult=""; fechas.forEach((f,i)=>{ const k=per>130?f.slice(0,7):f.slice(5,7); if(k!==ult){ marcas.push(i); ult=k; } });
@@ -527,14 +532,15 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Compras de divisas del BCRA y reservas">
       <line x1="${pl}" x2="${W-pr2}" y1="${y0}" y2="${y0}" style="stroke:var(--cds-chart-axis)"/>
       ${[cmx,cmx/2,-cmx/2,-cmx].map(v=>`<line x1="${pl}" x2="${W-pr2}" y1="${yc(v)}" y2="${yc(v)}" style="stroke:var(--cds-chart-grid)"/><text x="${pl-6}" y="${yc(v)+4}" text-anchor="end" font-size="11" style="fill:var(--cds-text-secondary)">${nf(v)}</text>`).join("")}
-      ${cv.map((v,i)=>v?`<rect x="${x(i)-bw*0.36}" width="${Math.max(1,bw*0.72)}" y="${Math.min(y0,yc(v))}" height="${Math.max(1,Math.abs(yc(v)-y0))}" style="fill:${v>0?"var(--color-ok)":"var(--color-bad)"}" opacity=".85"><title>${dm(fechas[i])}: ${sg(v)}</title></rect>`:"").join("")}
-      <path d="${rv.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+","+yr(v).toFixed(1)).join("")}" fill="none" style="stroke:#2f6fb5" stroke-width="2"/>
+      ${cv.map((v,i)=>v?`<rect x="${x(i)-bw*0.36}" width="${Math.max(1,bw*0.72)}" y="${Math.min(y0,yc(v))}" height="${Math.max(1,Math.abs(yc(v)-y0))}" style="fill:${v>0?"var(--color-ok)":"var(--color-bad)"}" opacity="${esPre(fechas[i],"c")?".4":".85"}"><title>${dm(fechas[i])}: ${sg(v)}${esPre(fechas[i],"c")?" (preliminar)":""}</title></rect>`:"").join("")}
+      <path d="${rv.map((v,i)=>v==null?"":((i&&rv.slice(0,i).some(w=>w!=null)?"L":"M")+x(i).toFixed(1)+","+yr(v).toFixed(1))).join("")}" fill="none" style="stroke:#2f6fb5" stroke-width="2"/>
+      ${rv.map((v,i)=>v!=null&&esPre(fechas[i],"r")?`<circle cx="${x(i)}" cy="${yr(v)}" r="3.5" style="fill:var(--color-panel);stroke:#2f6fb5" stroke-width="2"><title>${dm(fechas[i])}: US$ ${nf(v)} M (preliminar)</title></circle>`:"").join("")}
       ${[rmn,(rmn+rmx)/2,rmx].map(v=>`<text x="${W-pr2+6}" y="${yr(v)+4}" font-size="11" style="fill:#2f6fb5">${nf(v/1000,1)} mil M</text>`).join("")}
       ${marcas.map(i=>`<text x="${x(i)}" y="${H-6}" font-size="11" text-anchor="middle" style="fill:var(--cds-text-secondary)">${per>130?MES[+fechas[i].slice(5,7)]+" "+fechas[i].slice(2,4):MES[+fechas[i].slice(5,7)]}</text>`).join("")}
       </svg>
-      <div class="bc-ley"><span><i style="background:var(--color-ok)"></i>compró</span><span><i style="background:var(--color-bad)"></i>vendió</span><span><i style="background:#2f6fb5;height:3px"></i>reservas brutas (eje derecho)</span><span>· millones de US$</span></div>`;
+      <div class="bc-ley"><span><i style="background:var(--color-ok)"></i>compró</span><span><i style="background:var(--color-bad)"></i>vendió</span><span><i style="background:#2f6fb5;height:3px"></i>reservas brutas (eje derecho)</span>${PRE.size?'<span><i style="background:var(--color-ok);opacity:.4"></i>preliminar</span>':""}<span>· millones de US$</span></div>`;
     $("#bc-graf").querySelectorAll("button[data-p]").forEach(b=>b.onclick=()=>{ per=+b.dataset.p; pintar(); });
-    $("#bc-nota").textContent=`Fuente: BCRA (estadísticas monetarias). Compras netas de divisas en el mercado de cambios y reservas internacionales brutas, cifras provisorias. El BCRA publica la serie oficial con uno o dos días hábiles de demora respecto del dato que difunde en sus redes.`;
+    $("#bc-nota").textContent=`Fuente: BCRA (estadísticas monetarias). Compras netas de divisas en el mercado de cambios y reservas internacionales brutas, cifras provisorias. El BCRA publica la serie oficial con dos o tres días hábiles de demora; mientras tanto se muestra como preliminar el dato que difundió al cierre de cada rueda, tomado de los titulares de los diarios, y se reemplaza por el oficial cuando el BCRA lo carga.`;
   }
   cargar().then(pintar);
   document.addEventListener("change",e=>{ if(e.target&&e.target.id==="rx-fecha-in") pintar(); });
