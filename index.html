@@ -465,6 +465,83 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
     <div class="rx-firma">Agustín Brandoni · @brandoniagustin</div>
   </section>
 
+  <section class="rx-card" id="rx-bcra">
+    <h2 class="rx-h">BCRA: compras de divisas y reservas</h2>
+    <div class="bc-kpis" id="bc-kpis"><div class="rx-note">Cargando datos del BCRA…</div></div>
+    <div class="bc-graf" id="bc-graf"></div>
+    <div class="rx-note" id="bc-nota" style="text-align:center;margin-top:6px"></div>
+    <div class="rx-firma">Agustín Brandoni · @brandoniagustin</div>
+  </section>
+<style>
+#rx-bcra .bc-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:6px 0 14px}
+#rx-bcra .bc-k{background:var(--color-bg);border:1px solid var(--color-border-line);border-radius:10px;padding:10px 12px;text-align:center}
+#rx-bcra .bc-k span{display:block;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+#rx-bcra .bc-k b{display:block;font-family:var(--font-anthropic-serif);font-weight:400;font-size:24px;margin:2px 0;color:var(--color-fg)}
+#rx-bcra .bc-k small{font-size:12px;color:var(--color-fg-muted)}
+#rx-bcra .bc-up{color:var(--color-ok)!important} #rx-bcra .bc-dn{color:var(--color-bad)!important}
+#rx-bcra .bc-per{display:flex;justify-content:center;gap:6px;margin:0 0 8px}
+#rx-bcra .bc-per button{font:inherit;font-size:var(--cds-font-size-caption);padding:4px 11px;border:1px solid var(--color-border-line);background:var(--color-panel);color:var(--color-fg);border-radius:999px;cursor:pointer}
+#rx-bcra .bc-per button.on{background:var(--color-fg);color:var(--color-panel)}
+#rx-bcra svg{width:100%;height:auto;display:block} #rx-bcra .bc-ley{display:flex;justify-content:center;gap:16px;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin-top:4px}
+#rx-bcra .bc-ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+@media (max-width:700px){ #rx-bcra .bc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} }
+</style>
+<script>
+(function(){
+  const $=s=>document.querySelector(s);
+  const nf=(v,d=0)=>Number(v).toLocaleString("es-AR",{minimumFractionDigits:d,maximumFractionDigits:d});
+  const dm=f=>f.slice(8,10)+"/"+f.slice(5,7)+"/"+f.slice(0,4);
+  let D=null, per=60;
+  async function cargar(){
+    try{ const r=await fetch("data/bcra.json?v="+Date.now(),{cache:"no-store"}); if(r.ok){ D=await r.json(); return; } }catch(e){}
+    // si todavía no corrió el bot, se lee directo de la API del BCRA
+    const hoy=new Date().toISOString().slice(0,10), uno=async id=>{ const j=await (await fetch(`https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/${id}?desde=2024-01-01&hasta=${hoy}&limit=3000`)).json();
+      const det=(j.results&&j.results[0]&&j.results[0].detalle)||[]; return det.map(x=>[x.fecha.slice(0,10), x.valor==null?0:+x.valor]).sort((a,b)=>a[0]<b[0]?-1:1); };
+    try{ D={reservas:await uno(1), compras:await uno(78)}; }catch(e){ D=null; }
+  }
+  function corte(){ const v=($("#rx-fecha-in")||{}).value; return v||"9999"; }
+  function pintar(){
+    if(!D||!D.reservas||!D.reservas.length){ $("#bc-kpis").innerHTML='<div class="rx-note">No se pudieron leer los datos del BCRA.</div>'; return; }
+    const lim=corte(), R=D.reservas.filter(x=>x[0]<=lim), C=(D.compras||[]).filter(x=>x[0]<=lim);
+    if(!R.length) return;
+    const ur=R.at(-1), pr=R.at(-2)||ur, uc=C.at(-1)||[ur[0],0];
+    const mes=uc[0].slice(0,7), anio=uc[0].slice(0,4);
+    const acM=C.filter(x=>x[0].startsWith(mes)).reduce((a,x)=>a+x[1],0), acA=C.filter(x=>x[0].startsWith(anio)).reduce((a,x)=>a+x[1],0);
+    const sg=v=>(v>0?"+":v<0?"−":"")+"US$ "+nf(Math.abs(v),v%1&&Math.abs(v)<100?1:0)+" M", cl=v=>v>0?"bc-up":v<0?"bc-dn":"";
+    const verbo=uc[1]>0?"compró":uc[1]<0?"vendió":"no compró ni vendió";
+    $("#bc-kpis").innerHTML=
+      `<div class="bc-k"><span>Último dato · ${dm(uc[0])}</span><b class="${cl(uc[1])}">${uc[1]?sg(uc[1]):"US$ 0"}</b><small>el BCRA ${verbo}</small></div>`+
+      `<div class="bc-k"><span>Acumulado del mes</span><b class="${cl(acM)}">${sg(acM)}</b><small>compras netas</small></div>`+
+      `<div class="bc-k"><span>Acumulado ${anio}</span><b class="${cl(acA)}">${sg(acA)}</b><small>compras netas</small></div>`+
+      `<div class="bc-k"><span>Reservas brutas · ${dm(ur[0])}</span><b>US$ ${nf(ur[1])} M</b><small class="${cl(ur[1]-pr[1])}">${ur[1]-pr[1]>=0?"+":"−"}US$ ${nf(Math.abs(ur[1]-pr[1]))} M vs día anterior</small></div>`;
+    // gráfico: barras de compras diarias y línea de reservas
+    const fechas=R.slice(-per).map(x=>x[0]), mC=new Map(C), mR=new Map(R);
+    const W=1000,H=240,pl=48,pr2=62,pt=12,pb=26, n=fechas.length, bw=(W-pl-pr2)/n;
+    const cv=fechas.map(f=>mC.get(f)||0), rv=fechas.map(f=>mR.get(f));
+    const cmx=Math.max(1,...cv.map(Math.abs)), rmn=Math.min(...rv), rmx=Math.max(...rv), rr=(rmx-rmn)||1;
+    const y0=pt+(H-pt-pb)/2, yc=v=>y0-v/cmx*(H-pt-pb)/2, yr=v=>pt+(1-(v-rmn)/rr)*(H-pt-pb);
+    const x=i=>pl+i*bw+bw/2;
+    const marcas=[]; let ult=""; fechas.forEach((f,i)=>{ const k=per>130?f.slice(0,7):f.slice(5,7); if(k!==ult){ marcas.push(i); ult=k; } });
+    const MES=["","ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+    $("#bc-graf").innerHTML=`<div class="bc-per">${[[20,"1 mes"],[60,"3 meses"],[125,"6 meses"],[250,"1 año"],[9999,"Todo"]].map(([k,t])=>`<button data-p="${k}" class="${per===k?"on":""}">${t}</button>`).join("")}</div>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Compras de divisas del BCRA y reservas">
+      <line x1="${pl}" x2="${W-pr2}" y1="${y0}" y2="${y0}" style="stroke:var(--cds-chart-axis)"/>
+      ${[cmx,cmx/2,-cmx/2,-cmx].map(v=>`<line x1="${pl}" x2="${W-pr2}" y1="${yc(v)}" y2="${yc(v)}" style="stroke:var(--cds-chart-grid)"/><text x="${pl-6}" y="${yc(v)+4}" text-anchor="end" font-size="11" style="fill:var(--cds-text-secondary)">${nf(v)}</text>`).join("")}
+      ${cv.map((v,i)=>v?`<rect x="${x(i)-bw*0.36}" width="${Math.max(1,bw*0.72)}" y="${Math.min(y0,yc(v))}" height="${Math.max(1,Math.abs(yc(v)-y0))}" style="fill:${v>0?"var(--color-ok)":"var(--color-bad)"}" opacity=".85"><title>${dm(fechas[i])}: ${sg(v)}</title></rect>`:"").join("")}
+      <path d="${rv.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+","+yr(v).toFixed(1)).join("")}" fill="none" style="stroke:#2f6fb5" stroke-width="2"/>
+      ${[rmn,(rmn+rmx)/2,rmx].map(v=>`<text x="${W-pr2+6}" y="${yr(v)+4}" font-size="11" style="fill:#2f6fb5">${nf(v/1000,1)} mil M</text>`).join("")}
+      ${marcas.map(i=>`<text x="${x(i)}" y="${H-6}" font-size="11" text-anchor="middle" style="fill:var(--cds-text-secondary)">${per>130?MES[+fechas[i].slice(5,7)]+" "+fechas[i].slice(2,4):MES[+fechas[i].slice(5,7)]}</text>`).join("")}
+      </svg>
+      <div class="bc-ley"><span><i style="background:var(--color-ok)"></i>compró</span><span><i style="background:var(--color-bad)"></i>vendió</span><span><i style="background:#2f6fb5;height:3px"></i>reservas brutas (eje derecho)</span><span>· millones de US$</span></div>`;
+    $("#bc-graf").querySelectorAll("button[data-p]").forEach(b=>b.onclick=()=>{ per=+b.dataset.p; pintar(); });
+    $("#bc-nota").textContent=`Fuente: BCRA (estadísticas monetarias). Compras netas de divisas en el mercado de cambios y reservas internacionales brutas, cifras provisorias. El BCRA publica la serie oficial con uno o dos días hábiles de demora respecto del dato que difunde en sus redes.`;
+  }
+  cargar().then(pintar);
+  document.addEventListener("change",e=>{ if(e.target&&e.target.id==="rx-fecha-in") pintar(); });
+  document.addEventListener("click",e=>{ if(e.target&&e.target.id==="rx-fecha-ult") setTimeout(pintar,50); });
+})();
+</script>
+
   <div class="rx-seg-h" id="seg-futuros"><div><h2>Mercado de futuros</h2><span>Dólar futuro en A3 (Matba Rofex): tasas implícitas, pases y contratos</span></div></div>
   <section id="rx-futres">
     <h2 class="rx-vol-h">Resumen de la rueda<small>Dólar de referencia y totales de todos los contratos de dólar futuro</small></h2>
