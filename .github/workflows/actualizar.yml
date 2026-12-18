@@ -30,6 +30,9 @@ jobs:
       - name: Bajar datos
         run: python scripts/actualizar.py ${{ github.event_name == 'workflow_dispatch' && '--forzar' || '' }}
 
+      - name: BCRA, compras de divisas y reservas
+        run: python scripts/bcra.py || echo "No se pudo actualizar el BCRA esta vez"
+
       - name: Guardar cambios
         run: |
           git config user.name "github-actions[bot]"
