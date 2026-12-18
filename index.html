@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es-AR">
 <head>
+<script>(function(){var t="noche";try{t=localStorage.getItem("tema")||"noche"}catch(e){}var r=document.documentElement;r.setAttribute("data-tema",t);r.setAttribute("data-theme",t==="dia"?"light":"dark")})()</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mercadocambiariospotyfuturos</title>
@@ -212,6 +213,10 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   };
 })();
 </script>
+<style id="tema-dia-noche">
+/* modo noche con la misma paleta que el resto del sitio */
+:root[data-theme="dark"]{--color-bg:#0d1117;--color-panel:#151b23;--color-fg:#e6edf3;--color-fg-muted:#8b97a6;--color-border-line:#2a333f;--cds-border:#3a4656;--cds-surface-popover:#1b222c;--cds-text-secondary:#8b97a6;--cds-chart-axis:#4a5563;--cds-chart-grid:#212935;--cds-chart-muted:#6e7a8a}
+</style>
 </head>
 <body>
 <div id="dash-root">
