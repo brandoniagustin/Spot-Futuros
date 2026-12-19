@@ -1824,7 +1824,7 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
   let pend = false;
   const chequear = () => {
     pend = false;
-    const f = false; // título completo fijo, igual que el resto de las páginas
+    const y = window.scrollY, f = window.innerWidth <= 700 && (fijo ? y > 10 : y > 60); // en el celular se achica al bajar
     if (f === fijo) return;
     const h0 = top.offsetHeight;
     fijo = f; top.classList.toggle('rx-top--fijo', f);
