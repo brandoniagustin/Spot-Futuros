@@ -1824,7 +1824,7 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
   let pend = false;
   const chequear = () => {
     pend = false;
-    const y = window.scrollY, f = fijo ? y > 10 : y > 60;
+    const f = false; // título completo fijo, igual que el resto de las páginas
     if (f === fijo) return;
     const h0 = top.offsetHeight;
     fijo = f; top.classList.toggle('rx-top--fijo', f);
@@ -1878,5 +1878,7 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
 dash._boot();
 </script>
 <script src="/nav.js"></script>
+<style>.rx-top{top:var(--navh,46px)!important;z-index:40!important;box-shadow:0 1px 0 var(--color-border-line,rgba(128,128,128,.25))}.rx-imprimiendo .rx-top{box-shadow:none}</style>
+<script>(function(){ const f=()=>{ const n=document.getElementById("bnav"); document.documentElement.style.setProperty("--navh",(n?n.offsetHeight:0)+"px"); }; f(); setTimeout(f,600); addEventListener("resize",f); addEventListener("load",f); })();</script>
 </body>
 </html>
