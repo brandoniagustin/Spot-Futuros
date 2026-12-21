@@ -16,15 +16,15 @@
 <meta property="og:site_name" content="Mercado Cambiario Argentino">
 <meta property="og:title" content="Mercado Cambiario Argentino · Spot y Futuros">
 <meta property="og:description" content="A3500 y su proyección, último operado en A3 y curva de dólar futuro. Se actualiza todos los días hábiles. Gratis y de uso libre.">
-<meta property="og:url" content="https://brandoniagustin.github.io/Spot-Futuros/">
-<meta property="og:image" content="https://brandoniagustin.github.io/Spot-Futuros/preview.png">
+<meta property="og:url" content="https://mercadocontado.com.ar/Spot-Futuros/">
+<meta property="og:image" content="https://mercadocontado.com.ar/Spot-Futuros/preview.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Mercado Cambiario Argentino: A3500, último operado en A3 y curva de dólar futuro">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Mercado Cambiario Argentino · Spot y Futuros">
 <meta name="twitter:description" content="A3500 y su proyección, último operado en A3 y curva de dólar futuro. Gratis y de uso libre.">
-<meta name="twitter:image" content="https://brandoniagustin.github.io/Spot-Futuros/preview.png">
+<meta name="twitter:image" content="https://mercadocontado.com.ar/Spot-Futuros/preview.png">
 <meta name="author" content="Agustín Brandoni">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <style>
@@ -310,7 +310,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-fami
   size: A4 portrait; margin: 12mm;
   @top-left { content: "Mercado Cambiario Argentino · Spot y Futuros"; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: bottom; padding-bottom: 2.5mm; }
   @top-right { content: var(--rx-pdf-fecha, ""); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: bottom; padding-bottom: 2.5mm; }
-  @bottom-left { content: "brandoniagustin.github.io/Spot-Futuros · @brandoniagustin"; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: top; padding-top: 2.5mm; }
+  @bottom-left { content: "mercadocontado.com.ar/Spot-Futuros · @brandoniagustin"; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: top; padding-top: 2.5mm; }
   @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #6b6a65; vertical-align: top; padding-top: 2.5mm; }
 }
 @media print {
@@ -1864,7 +1864,7 @@ fetch('data/status.json?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.j
     titulo = document.title; tema = html.getAttribute('data-theme');
     if (d) {
       document.title = 'Spot y Futuros - informe al ' + d.split('-').reverse().join('-');
-      pf.textContent = 'Informe al cierre del ' + f(d) + (dash.corte ? '' : ' (última rueda)') + ' · brandoniagustin.github.io/Spot-Futuros';
+      pf.textContent = 'Informe al cierre del ' + f(d) + (dash.corte ? '' : ' (última rueda)') + ' · mercadocontado.com.ar/Spot-Futuros';
       html.style.setProperty('--rx-pdf-fecha', JSON.stringify('Informe al cierre del ' + f(d)));
     }
     html.setAttribute('data-theme', 'light'); html.classList.add('rx-imprimiendo'); redibujar(); ajustarSpot();
