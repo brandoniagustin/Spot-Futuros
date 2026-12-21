@@ -8,6 +8,9 @@ Para los días que todavía no están en la serie oficial se agrega un dato "pre
 de los diarios (Google Noticias) que replican lo que el BCRA informa al cierre: solo se usa si dos medios
 coinciden en el número (o uno de los medios principales y ningún otro lo contradice). Cuando la serie oficial
 llega a esa fecha, el dato oficial reemplaza al preliminar.
+Como muchos títulos no traen la cifra del día, también se lee el texto completo de las notas de Economía de
+Infobae (su RSS trae el cuerpo de la nota): de ahí salen la compra del día, el acumulado del mes (que permite
+completar un día que falte) y el riesgo país de cierre, que ArgentinaDatos publica con uno o dos días de demora.
 """
 import json, os, re, sys
 from datetime import date, timedelta
@@ -127,6 +130,54 @@ def _elegir(votos):
     return None
 
 
+# ---------- texto completo de las notas (RSS de Infobae Economía) ----------
+NOTAS_RSS = ["https://www.infobae.com/arc/outboundfeeds/rss/category/economia/"]
+RE_COMPRA_TXT = re.compile(r"(?:BCRA|Banco Central|autoridad monetaria|entidad)\b[^.]{0,90}?\b(compr[óo]|adquiri[óo]|absorbi[óo]|vendi[óo])\s+(?:otros\s+)?" + MONEDA +
+                           r"([\d.,]+)\s*millones(?!\s+en\s+(?:dos|tres|cuatro|cinco|la semana|el mes|el año|lo que va|\w+\s+ruedas|\w+\s+jornadas))", re.I)
+RE_ACUM_MES = re.compile(r"en lo que va del? (?:mes|diciembre|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre)[^.]{0,40}?acumula\s+"
+                         r"(?:compras\s+(?:netas\s+)?(?:por|de)\s+)?(?:" + MONEDA + r")?([\d.,]+)\s*millones", re.I)
+# "el riesgo país de JP Morgan descontó 19 unidades, a 785 puntos básicos" / "cedió a 805 puntos" / "cerró en 812 puntos"
+RE_RIESGO = re.compile(r"riesgo pa[ií]s\b[^.]{0,90}?\b(?:a|en|hasta)\s+(?:los\s+|las\s+)?(\d{3,4})\s+(?:puntos|unidades)", re.I)
+# "las reservas ... cerraron la rueda en 52.128 millones" / "aumentaron en USD 248 millones, a USD 51.822 millones"
+RE_RESERVAS_TXT = re.compile(r"reservas\b[^.]{0,90}?\b(?:a|en|hasta)\s+(?:los\s+)?(?:" + MONEDA + r")?(\d{2}\.\d{3})\s*millones", re.I)
+
+
+def _notas():
+    """[(pubDate, medio, texto)] con el cuerpo de cada nota. Con BCRA_NOTAS_DIR se leen archivos locales (pruebas)."""
+    import html
+    textos = []
+    carpeta = os.environ.get("BCRA_NOTAS_DIR")
+    if carpeta:
+        textos = [open(os.path.join(carpeta, f), encoding="utf-8").read() for f in sorted(os.listdir(carpeta)) if f.endswith(".xml")]
+    else:
+        for url in NOTAS_RSS:
+            try:
+                r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+                if r.ok:
+                    textos.append(r.text)
+            except Exception as e:
+                print("BCRA notas: no se pudo leer", url, e)
+    out = []
+    for t in textos:
+        for it in t.split("<item>")[1:]:
+            pub = (re.search(r"<pubDate>([\s\S]*?)</pubDate>", it) or [None, ""])[1]
+            cuerpo = re.sub(r"<!\[CDATA\[|\]\]>", " ", it)
+            cuerpo = html.unescape(re.sub(r"<[^>]+>", " ", html.unescape(cuerpo)))
+            cuerpo = re.sub(r"\s+", " ", cuerpo)
+            if pub:
+                out.append((pub, "Infobae", cuerpo))
+    return out
+
+
+def _riesgo_oficial():
+    try:
+        j = requests.get("https://api.argentinadatos.com/v1/finanzas/indices/riesgo-pais/ultimo", timeout=30).json()
+        return (j.get("fecha") or "")[:10]
+    except Exception as e:
+        print("Riesgo país: no se pudo leer ArgentinaDatos", e)
+        return ""
+
+
 def prensa(doc, viejo):
     ult_c = doc["compras"][-1][0] if doc["compras"] else ""
     ult_r = doc["reservas"][-1][0] if doc["reservas"] else ""
@@ -147,6 +198,48 @@ def prensa(doc, viejo):
         m = RE_RESERVAS.search(tit)
         if m:
             votos_r.setdefault(dia, {}).setdefault(_num(m.group(1)), set()).add(src)
+    # texto completo de las notas: compra del día, acumulado del mes y riesgo país de cierre
+    # Cada nota aporta a lo sumo un valor por dato (el primero que nombra); por día gana el valor que más notas repiten.
+    # Las notas del fin de semana se descartan: suelen repasar la semana o fechas viejas.
+    from collections import Counter
+    from email.utils import parsedate_to_datetime
+    from datetime import timezone
+    votos_rp, acum, cuenta = {}, {}, {}
+    for pub, src, txt in _notas():
+        dia = _dia_de(pub)
+        if not dia or dia > hoy or parsedate_to_datetime(pub).astimezone(timezone(timedelta(hours=-3))).weekday() >= 5:
+            continue
+        hallado = {}
+        for frase in re.split(r"(?<=[.!?])\s+", txt):
+            if EXTRANJERO.search(frase) or re.search(r"\b(ayer|la semana pasada|el viernes pasado|en la rueda anterior|jornada previa)\b", frase, re.I):
+                continue
+            m = RE_COMPRA_TXT.search(frase)
+            if m and "c" not in hallado:
+                hallado["c"] = _num(m.group(2)) * (-1 if m.group(1).lower().startswith("vend") else 1)
+            m = RE_ACUM_MES.search(frase)
+            if m and "a" not in hallado and re.search(r"BCRA|Banco Central|autoridad monetaria", txt):
+                hallado["a"] = _num(m.group(1))
+            m = RE_RESERVAS_TXT.search(frase)
+            if m and "r" not in hallado:
+                hallado["r"] = _num(m.group(1))
+            m = RE_RIESGO.search(frase)
+            if m and "p" not in hallado:
+                hallado["p"] = float(m.group(1))
+        for k, v in hallado.items():
+            cuenta.setdefault((k, dia), Counter())[v] += 1
+    for (k, dia), c in cuenta.items():
+        top = c.most_common(2)
+        if len(top) > 1 and top[0][1] == top[1][1]:
+            continue                                   # empate entre notas: no se usa
+        v = top[0][0]
+        if k == "c":
+            votos_c.setdefault(dia, {}).setdefault(v, set()).add("Infobae")
+        elif k == "r":
+            votos_r.setdefault(dia, {}).setdefault(v, set()).add("Infobae")
+        elif k == "p":
+            votos_rp.setdefault(dia, {}).setdefault(v, set()).add("Infobae")
+        else:
+            acum.setdefault(dia, set()).add(v)
     prev = (viejo or {}).get("preliminar") or {}
     pre = {}
     for nombre, votos, ult in (("compras", votos_c, ult_c), ("reservas", votos_r, ult_r)):
@@ -159,7 +252,42 @@ def prensa(doc, viejo):
                 filas[dia] = [e[0], e[1]]
         pre[nombre] = [[f, v, m] for f, (v, m) in sorted(filas.items())]
         print(f"BCRA prensa {nombre}: {pre[nombre]}")
+    # un día sin dato se completa con el acumulado del mes que informan las notas (si es el único que falta)
+    oficial = dict(map(tuple, doc["compras"]))
+    for dia, valores in sorted(acum.items()):
+        if len(valores) != 1:
+            continue
+        total, mes = next(iter(valores)), dia[:7]
+        conocidos = {f: v for f, v in oficial.items() if f.startswith(mes)}
+        conocidos.update({f: v for f, v, _ in pre["compras"] if f.startswith(mes)})
+        habiles = [d for d in (date(int(mes[:4]), int(mes[5:]), k) for k in range(1, 32) if _valida(int(mes[:4]), int(mes[5:]), k))
+                   if d.weekday() < 5 and d.isoformat() <= dia]
+        faltan = [d.isoformat() for d in habiles if d.isoformat() not in conocidos and d.isoformat() > ult_c]
+        if len(faltan) == 1:
+            v = round(total - sum(conocidos.values()), 2)
+            if -2000 < v < 2000:
+                pre["compras"] = sorted(pre["compras"] + [[faltan[0], v, ["Infobae (acumulado del mes)"]]])
+                print(f"BCRA: {faltan[0]} completado con el acumulado del mes: {v}")
+    # riesgo país de cierre, para los días que ArgentinaDatos todavía no publicó
+    ult_rp = _riesgo_oficial()
+    filas = {f: [v, m] for f, v, m in prev.get("riesgo", []) if f > ult_rp}
+    for dia, vv in votos_rp.items():
+        if dia <= ult_rp:
+            continue
+        e = _elegir(vv)
+        if e:
+            filas[dia] = [e[0], e[1]]
+    pre["riesgo"] = [[f, v, m] for f, (v, m) in sorted(filas.items())]
+    print(f"Riesgo país preliminar: {pre['riesgo']}")
     return pre
+
+
+def _valida(y, m, d):
+    try:
+        date(y, m, d)
+        return True
+    except ValueError:
+        return False
 
 
 def main():
@@ -179,7 +307,7 @@ def main():
     except Exception as e:                      # si falla la lectura de los diarios queda solo el dato oficial
         print("BCRA prensa: error", e)
         doc["preliminar"] = (viejo or {}).get("preliminar") or {}
-    if viejo and all(viejo.get(k) == doc[k] for k in ("reservas", "compras", "preliminar")):
+    if viejo and all(viejo.get(k) == doc.get(k) for k in ("reservas", "compras", "preliminar")):
         print("BCRA: sin cambios")
         return
     from datetime import datetime, timezone
