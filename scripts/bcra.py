@@ -54,10 +54,14 @@ PRINCIPALES = ["infobae", "la nación", "la nacion", "ámbito", "ambito", "clar�
 EXTRANJERO = re.compile(r"australia|bolivia|venezuela|\bbcv\b|per[úu]\b|paraguay|uruguay|chile|brasil|m[ée]xico|colombia|fed\b|europeo", re.I)
 MONEDA = r"(?:US\$|USD|U\$S|u\$s|u\$d|U\$D)\s?"
 RE_COMPRA = re.compile(r"(?:BCRA|Banco Central|Central)\b[^.]*?\b(compr[óo]|adquiri[óo]|vendi[óo])\s+(?:otros\s+)?" + MONEDA +
-                       r"([\d.,]+)\s*millones(?!\s+en\s+(?:dos|tres|cuatro|cinco|la semana|el mes|el año|lo que va|\w+\s+ruedas|\w+\s+jornadas))", re.I)
+                       r"([\d.,]+)\s*millones(?!\s+(?:en|durante)\s+(?:dos|tres|cuatro|cinco|la semana|el mes|el año|todo el año|lo que va|el acumulado|\d{4}|\w+\s+ruedas|\w+\s+jornadas))", re.I)
 RE_CERO = re.compile(r"(?:BCRA|Banco Central|Central)\b[^.]*?\b(no compr[óo] (?:d[óo]lares|divisas|reservas)|sin compras? de (?:d[óo]lares|divisas))", re.I)
 RE_RESERVAS = re.compile(r"reservas\b[^.]*?\b(?:llegaron a|subieron a|bajaron a|cayeron a|tocaron|alcanzaron|cerraron en|finalizaron en|treparon a|"
                          r"se ubicaron en|quedaron en|terminaron en)\s+(?:los\s+|un total de\s+)?" + MONEDA + r"(\d{2}\.\d{3})\s*millones", re.I)
+
+
+MAX_COMPRA_DIA = 1500      # millones de US$: más que eso en un día no es una compra diaria sino un acumulado mal leído
+plausible = lambda v: abs(v) <= MAX_COMPRA_DIA
 
 
 def _num(t):
@@ -133,7 +137,7 @@ def _elegir(votos):
 # ---------- texto completo de las notas (RSS de Infobae Economía) ----------
 NOTAS_RSS = ["https://www.infobae.com/arc/outboundfeeds/rss/category/economia/"]
 RE_COMPRA_TXT = re.compile(r"(?:BCRA|Banco Central|autoridad monetaria|entidad)\b[^.]{0,90}?\b(compr[óo]|adquiri[óo]|absorbi[óo]|vendi[óo])\s+(?:otros\s+)?" + MONEDA +
-                           r"([\d.,]+)\s*millones(?!\s+en\s+(?:dos|tres|cuatro|cinco|la semana|el mes|el año|lo que va|\w+\s+ruedas|\w+\s+jornadas))", re.I)
+                           r"([\d.,]+)\s*millones(?!\s+(?:en|durante)\s+(?:dos|tres|cuatro|cinco|la semana|el mes|el año|todo el año|lo que va|el acumulado|\d{4}|\w+\s+ruedas|\w+\s+jornadas))", re.I)
 RE_ACUM_MES = re.compile(r"en lo que va del? (?:mes|diciembre|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre)[^.]{0,40}?acumula\s+"
                          r"(?:compras\s+(?:netas\s+)?(?:por|de)\s+)?(?:" + MONEDA + r")?([\d.,]+)\s*millones", re.I)
 # "el riesgo país de JP Morgan descontó 19 unidades, a 785 puntos básicos" / "cedió a 805 puntos" / "cerró en 812 puntos"
@@ -192,7 +196,8 @@ def prensa(doc, viejo):
         m = RE_COMPRA.search(tit)
         if m:
             v = _num(m.group(2)) * (-1 if m.group(1).lower().startswith("vend") else 1)
-            votos_c.setdefault(dia, {}).setdefault(v, set()).add(src)
+            if plausible(v):
+                votos_c.setdefault(dia, {}).setdefault(v, set()).add(src)
         elif RE_CERO.search(tit) and "últimas" not in tit.lower():
             votos_c.setdefault(dia, {}).setdefault(0.0, set()).add(src)
         m = RE_RESERVAS.search(tit)
@@ -215,7 +220,9 @@ def prensa(doc, viejo):
                 continue
             m = RE_COMPRA_TXT.search(frase)
             if m and "c" not in hallado:
-                hallado["c"] = _num(m.group(2)) * (-1 if m.group(1).lower().startswith("vend") else 1)
+                v = _num(m.group(2)) * (-1 if m.group(1).lower().startswith("vend") else 1)
+                if plausible(v):
+                    hallado["c"] = v
             m = RE_ACUM_MES.search(frase)
             if m and "a" not in hallado and re.search(r"BCRA|Banco Central|autoridad monetaria", txt):
                 hallado["a"] = _num(m.group(1))
@@ -243,7 +250,7 @@ def prensa(doc, viejo):
     prev = (viejo or {}).get("preliminar") or {}
     pre = {}
     for nombre, votos, ult in (("compras", votos_c, ult_c), ("reservas", votos_r, ult_r)):
-        filas = {f: [v, m] for f, v, m in prev.get(nombre, []) if f > ult}    # se conservan los ya detectados
+        filas = {f: [v, m] for f, v, m in prev.get(nombre, []) if f > ult and (nombre != "compras" or plausible(v))}    # se conservan los ya detectados
         for dia, vv in votos.items():
             if dia <= ult:
                 continue
